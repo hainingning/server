@@ -10,6 +10,7 @@ import (
 func init() {
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(versionCmd)
+	rootCmd.AddCommand(healthcheckCmd)
 }
 
 var rootCmd = &cobra.Command{
