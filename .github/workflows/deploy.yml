@@ -96,9 +96,12 @@ jobs:
               exit 1
             fi
 
+            # Allow 120s for the dependencies and 60s for the remaining startup.
+            # Count probe time as well as sleeps. The gateway alone is not enough.
+            deadline=$(( $(date +%s) + 180 ))
             healthy=0
-            for _ in $(seq 1 40); do
-              if docker exec ppanel-nginx wget --quiet --tries=1 --spider http://ppanel-service:8080/v1/common/heartbeat; then
+            while [ "$(date +%s)" -lt "$deadline" ]; do
+              if docker exec ppanel-service /app/modules/ppanel-server healthcheck; then
                 healthy=1
                 break
               fi
@@ -110,6 +113,7 @@ jobs:
             done
 
             if [ "${healthy}" -ne 1 ]; then
+              echo "PPanel API failed its heartbeat check; rolling back deployment." >&2
               rollback
               exit 1
             fi
