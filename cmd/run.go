@@ -2,10 +2,8 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
-
-	"github.com/perfect-panel/server/pkg/constant"
-
 	"log"
 	"os"
 	"os/signal"
@@ -18,6 +16,7 @@ import (
 	"github.com/perfect-panel/server/internal/config"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/conf"
+	"github.com/perfect-panel/server/pkg/constant"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/orm"
 	"github.com/perfect-panel/server/pkg/service"
@@ -38,23 +37,40 @@ var (
 )
 
 var startCmd = &cobra.Command{
-	Use:   "run",
-	Short: "start PPanel",
-	Run: func(cmd *cobra.Command, args []string) {
+	Use:           "run",
+	Short:         "start PPanel",
+	SilenceUsage:  true,
+	SilenceErrors: true, // Execute prints the error and exits non-zero.
+	RunE: func(cmd *cobra.Command, args []string) error {
 		fmt.Println("[PPanel version] v" + fmt.Sprintf("%s(%s)", constant.Version, constant.BuildTime))
-		run()
+		return run(cmd.Context())
 	},
 }
 
-func run() {
-	services := getServers()
+func run(parent context.Context) error {
+	c := loadConfig()
+	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	defer stop()
+
+	srv, err := svc.NewServiceContext(ctx, c)
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	services := service.NewServiceGroup()
+	services.Add(internal.NewService(srv))
+	services.Add(queue.NewService(srv))
+	services.Add(scheduler.NewService(srv))
 	defer services.Stop()
 	go services.Start()
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-	<-quit
+	<-ctx.Done()
+	return nil
 }
-func getServers() *service.Group {
+
+func loadConfig() config.Config {
 	var c config.Config
 
 	// check config file is exist
@@ -90,14 +106,7 @@ func getServers() *service.Group {
 		logger.Errorf("Logger setup failed: %v", err.Error())
 	}
 
-	// init service context
-	ctx := svc.NewServiceContext(c)
-
-	services := service.NewServiceGroup()
-	services.Add(internal.NewService(ctx))
-	services.Add(queue.NewService(ctx))
-	services.Add(scheduler.NewService(ctx))
-	return services
+	return c
 }
 
 func initConfig(c *config.Config) bool {

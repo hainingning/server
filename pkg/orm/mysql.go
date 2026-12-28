@@ -1,6 +1,8 @@
 package orm
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -12,6 +14,7 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlog "gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
 )
 
@@ -109,32 +112,74 @@ func ConnectMysql(m Mysql) (*gorm.DB, error) {
 }
 
 func ConnectDatabase(m Mysql) (*gorm.DB, error) {
+	return ConnectDatabaseContext(context.Background(), m)
+}
+
+// ConnectDatabaseContext performs a single connection attempt, including
+// GORM's version check and ping. The context never limits subsequent queries.
+func ConnectDatabaseContext(ctx context.Context, m Mysql) (*gorm.DB, error) {
 	if m.Config.Dbname == "" {
 		return nil, errors.New("database name is empty")
 	}
 	var dialector gorm.Dialector
+	var pool *sql.DB
 	switch m.Driver() {
 	case DriverMySQL:
-		dialector = mysql.New(mysql.Config{DSN: m.Dsn()})
+		dsn := m.Dsn()
+		var err error
+		pool, err = sql.Open(DriverMySQL, dsn)
+		if err != nil {
+			return nil, err
+		}
+		dialector = mysql.New(mysql.Config{DSN: dsn, Conn: versionPool{pool, ctx}})
 	case DriverPostgres:
 		dialector = postgres.Open(m.Dsn())
 	default:
 		return nil, fmt.Errorf("unsupported database driver: %s", m.Config.Driver)
 	}
 	db, err := gorm.Open(dialector, &gorm.Config{
-		Logger: new(logger.GormLogger),
+		// Driver errors can contain credentials. The caller reports startup errors.
+		Logger:               gormlog.Discard,
+		DisableAutomaticPing: true,
 		NamingStrategy: schema.NamingStrategy{
 			SingularTable: true,
 		},
 	})
 	if err != nil {
+		if pool != nil {
+			_ = pool.Close()
+		}
 		return nil, err
-	} else {
-		sqldb, _ := db.DB()
-		sqldb.SetMaxIdleConns(m.Config.MaxIdleConns)
-		sqldb.SetMaxOpenConns(m.Config.MaxOpenConns)
-		return db, nil
 	}
+	if pool != nil {
+		// Detach the short-lived context before publishing the real pool.
+		dialector.(*mysql.Dialector).Conn = pool
+		db.ConnPool, db.Statement.ConnPool = pool, pool
+	} else {
+		pool, err = db.DB()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := pool.PingContext(ctx); err != nil {
+		_ = pool.Close()
+		return nil, err
+	}
+	pool.SetMaxIdleConns(m.Config.MaxIdleConns)
+	pool.SetMaxOpenConns(m.Config.MaxOpenConns)
+	db.Logger = new(logger.GormLogger)
+	return db, nil
+}
+
+// GORM's MySQL dialector issues SELECT VERSION() with context.Background().
+// Supply the attempt context for that query without disabling version detection.
+type versionPool struct {
+	*sql.DB
+	ctx context.Context
+}
+
+func (p versionPool) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
+	return p.DB.QueryRowContext(p.ctx, query, args...)
 }
 
 func Ping(dsn string) bool {

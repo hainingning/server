@@ -34,31 +34,26 @@ type ServiceContext struct {
 	DeviceManager         *device.DeviceManager
 }
 
-func NewServiceContext(c config.Config) *ServiceContext {
-	// gorm initialize
-	db, err := orm.ConnectMysql(orm.Mysql{
-		Config: c.DatabaseConfig(),
-	})
-
+func NewServiceContext(ctx context.Context, c config.Config) (*ServiceContext, error) {
+	db, rds, err := connectDependencies(ctx, c, orm.ConnectDatabaseContext)
 	if err != nil {
-		panic(err.Error())
+		return nil, err
 	}
 
 	// IP location initialize
 	geoIP, err := NewIPLocation("./cache/GeoLite2-City.mmdb")
 	if err != nil {
-		panic(err.Error())
+		closeDatabase(db)
+		_ = rds.Close()
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		_ = geoIP.Close()
+		closeDatabase(db)
+		_ = rds.Close()
+		return nil, err
 	}
 
-	rds := redis.NewClient(&redis.Options{
-		Addr:     c.Redis.Host,
-		Password: c.Redis.Pass,
-		DB:       c.Redis.DB,
-	})
-	err = rds.Ping(context.Background()).Err()
-	if err != nil {
-		panic(err.Error())
-	}
 	authLimiter := limit.NewPeriodLimit(86400, 15, rds, config.SendCountLimitKeyPrefix, limit.Align())
 	store := repository.NewGormStore(db, rds)
 	srv := &ServiceContext{
@@ -73,6 +68,5 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		AuthLimiter: authLimiter,
 	}
 	srv.DeviceManager = NewDeviceManager(srv)
-	return srv
-
+	return srv, nil
 }
