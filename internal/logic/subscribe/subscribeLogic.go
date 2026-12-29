@@ -8,14 +8,13 @@ import (
 	"time"
 
 	"github.com/perfect-panel/server/adapter"
+	"github.com/perfect-panel/server/internal/backup"
+	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/client"
 	"github.com/perfect-panel/server/internal/model/entity/log"
 	"github.com/perfect-panel/server/internal/model/entity/node"
-	"github.com/perfect-panel/server/internal/report"
-
 	"github.com/perfect-panel/server/internal/model/entity/user"
-
-	"github.com/perfect-panel/server/internal/model/dto"
+	"github.com/perfect-panel/server/internal/report"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/timeutil"
@@ -101,7 +100,24 @@ func (l *SubscribeLogic) Handler(req *dto.SubscribeRequest) (resp *dto.Subscribe
 	}
 
 	// Find server list by user subscribe
-	servers, err := l.getServers(userSubscribe)
+	db := l.svc.Store.DB().WithContext(l.ctx)
+	state, err := backup.Resolve(db, userSubscribe, timeutil.Now())
+	if err != nil {
+		return nil, err
+	}
+	var servers []*node.Node
+	if state == nil {
+		servers, err = l.getServers(userSubscribe)
+	} else if backup.Expired(userSubscribe, timeutil.Now()) || userSubscribe.Status == user.SubscribeStatusExpired {
+		servers = l.createNoticeServers("订阅已过期 / Subscribe Expired")
+	} else if !state.MainOK && !state.BackupOK {
+		if !backup.Eligible(userSubscribe, timeutil.Now()) {
+			return nil, xerr.NewErrCode(xerr.SubscribeNotAvailable)
+		}
+		servers = l.createNoticeServers("流量已用尽 / Traffic Exhausted")
+	} else {
+		servers, err = state.ClientNodes(db, subscribeInfo)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -130,6 +146,16 @@ func (l *SubscribeLogic) Handler(req *dto.SubscribeRequest) (resp *dto.Subscribe
 	if err != nil {
 		l.Errorw("[SubscribeLogic] Client error", logger.Field("error", err.Error()))
 		return nil, errors.Wrapf(xerr.NewErrCode(500), "Client error: %v", err.Error())
+	}
+	if state != nil && state.Notice() != "" {
+		adapterClient.BackupNotice = state.Notice()
+		for i := range adapterClient.Proxies {
+			p := &adapterClient.Proxies[i]
+			p.IsBackup = p.ServerID == state.Rule.ServerID
+			if p.IsBackup {
+				p.Ratio = 1
+			}
+		}
 	}
 	bytes, err := adapterClient.Build()
 	if err != nil {
@@ -160,6 +186,9 @@ func (l *SubscribeLogic) Handler(req *dto.SubscribeRequest) (resp *dto.Subscribe
 			userSubscribe.Upload, userSubscribe.Download, userSubscribe.Traffic, userSubscribe.ExpireTime.Unix(),
 		),
 		Headers: headers,
+	}
+	if state != nil && state.BackupOK && !state.MainOK {
+		resp.Header = fmt.Sprintf("expire=%d", userSubscribe.ExpireTime.Unix())
 	}
 	subscribeStatus = true
 	return

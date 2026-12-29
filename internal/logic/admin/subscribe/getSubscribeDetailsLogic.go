@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
@@ -44,5 +45,10 @@ func (l *GetSubscribeDetailsLogic) GetSubscribeDetails(req *dto.GetSubscribeDeta
 	}
 	resp.Nodes = dto.StringInt64Slice(tool.StringToInt64Slice(sub.Nodes))
 	resp.NodeTags = strings.Split(sub.NodeTags, ",")
+	rules, err := backup.Rules(l.svcCtx.Store.DB().WithContext(l.ctx), sub.Id)
+	if err != nil {
+		return nil, err
+	}
+	resp.BackupRule = rules[sub.Id].DTO()
 	return resp, nil
 }

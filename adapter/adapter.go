@@ -117,6 +117,7 @@ func (adapter *Adapter) Proxies(servers []*node.Node) ([]Proxy, error) {
 				proxies = append(
 					proxies,
 					Proxy{
+						ServerID:                item.ServerId,
 						Sort:                    item.Sort,
 						Name:                    item.Name,
 						Server:                  item.Address,

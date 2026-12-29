@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/perfect-panel/server/internal/model/dto"
+	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/xerr"
@@ -31,10 +32,11 @@ func (l *ResetUserSubscribeTrafficLogic) ResetUserSubscribeTraffic(req *dto.Rese
 		l.Errorw("FindOneSubscribe error", logger.Field("error", err.Error()), logger.Field("userSubscribeId", req.UserSubscribeId))
 		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), " FindOneSubscribe error: %v", err.Error())
 	}
-	userSub.Download = 0
-	userSub.Upload = 0
-
-	err = l.svcCtx.Store.UserSubscription().UpdateSubscribe(l.ctx, userSub)
+	key := req.RequestID
+	if key != "" {
+		key = "admin:" + key
+	}
+	err = l.svcCtx.Store.UserSubscription().ResetTraffic(l.ctx, userSub, repository.ResetAdmin, key)
 	if err != nil {
 		l.Errorw("UpdateSubscribe error", logger.Field("error", err.Error()), logger.Field("userSubscribeId", req.UserSubscribeId))
 		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseUpdateError), " UpdateSubscribe error: %v", err.Error())

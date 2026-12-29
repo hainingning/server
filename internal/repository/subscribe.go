@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/entity/node"
 	"github.com/perfect-panel/server/internal/model/entity/subscribe"
 	"github.com/perfect-panel/server/pkg/cache"
@@ -230,7 +231,12 @@ func (m *subscribeRepo) Delete(ctx context.Context, id int64, tx ...*gorm.DB) er
 		if len(tx) > 0 {
 			db = tx[0]
 		}
-		return db.Delete(&subscribe.Subscribe{}, id).Error
+		return db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("plan_id = ?", id).Delete(&backup.Rule{}).Error; err != nil {
+				return err
+			}
+			return tx.Delete(&subscribe.Subscribe{}, id).Error
+		})
 	}, cacheKeys...)
 }
 

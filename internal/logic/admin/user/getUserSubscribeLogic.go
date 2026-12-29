@@ -3,9 +3,11 @@ package user
 import (
 	"context"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
+	"github.com/perfect-panel/server/pkg/timeutil"
 	"github.com/perfect-panel/server/pkg/tool"
 	"github.com/perfect-panel/server/pkg/xerr"
 	"github.com/pkg/errors"
@@ -44,5 +46,6 @@ func (l *GetUserSubscribeLogic) GetUserSubscribe(req *dto.GetUserSubscribeListRe
 		sub.Short, _ = tool.FixedUniqueString(item.Token, 8, "")
 		resp.List = append(resp.List, sub)
 	}
+	err = backup.Attach(l.svcCtx.Store.DB().WithContext(l.ctx), resp.List, timeutil.Now())
 	return
 }

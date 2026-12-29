@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/config"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/node"
@@ -69,7 +70,20 @@ func (l *ManifestLogic) Manifest(token string) (*dto.EdgeManifestResponse, error
 	}
 
 	now := l.now().UTC()
+	balance, err := backup.Resolve(l.svcCtx.Store.DB().WithContext(l.ctx), userSubscribe, now)
+	if err != nil {
+		return nil, err
+	}
 	state := subscriptionState(userSubscribe, now)
+	if balance != nil {
+		if balance.MainOK || balance.BackupOK {
+			state = "active"
+		} else if backup.Eligible(userSubscribe, now) {
+			state = "traffic_exhausted"
+		} else if state == "active" {
+			state = "disabled"
+		}
+	}
 	manifest := &dto.EdgeManifestResponse{
 		SchemaVersion: "1.0",
 		GeneratedAt:   now.Format(time.RFC3339),
@@ -78,12 +92,15 @@ func (l *ManifestLogic) Manifest(token string) (*dto.EdgeManifestResponse, error
 		Notices:       make([]string, 0),
 	}
 	if state == "active" {
-		proxies, notices, err := l.proxies(userSubscribe, plan)
+		proxies, notices, err := l.proxies(userSubscribe, plan, balance)
 		if err != nil {
 			return nil, err
 		}
 		manifest.Proxies = proxies
 		manifest.Notices = notices
+		if balance != nil && balance.Notice() != "" {
+			manifest.Notices = append(manifest.Notices, balance.Notice())
+		}
 	} else {
 		manifest.Notices = append(manifest.Notices, stateNotice(state))
 	}
@@ -91,21 +108,27 @@ func (l *ManifestLogic) Manifest(token string) (*dto.EdgeManifestResponse, error
 	return manifest, nil
 }
 
-func (l *ManifestLogic) proxies(userSubscribe *user.Subscribe, plan *subscribe.Subscribe) ([]dto.EdgeManifestProxy, []string, error) {
-	nodeIDs := tool.StringToInt64Slice(plan.Nodes)
-	tags := cleanTags(strings.Split(plan.NodeTags, ","))
-	if len(nodeIDs) == 0 && len(tags) == 0 {
-		return []dto.EdgeManifestProxy{}, nil, nil
+func (l *ManifestLogic) proxies(userSubscribe *user.Subscribe, plan *subscribe.Subscribe, balance *backup.State) ([]dto.EdgeManifestProxy, []string, error) {
+	var nodes []*node.Node
+	var err error
+	if balance != nil {
+		nodes, err = balance.ClientNodes(l.svcCtx.Store.DB().WithContext(l.ctx), plan)
+	} else {
+		nodeIDs := tool.StringToInt64Slice(plan.Nodes)
+		tags := cleanTags(strings.Split(plan.NodeTags, ","))
+		if len(nodeIDs) == 0 && len(tags) == 0 {
+			return []dto.EdgeManifestProxy{}, nil, nil
+		}
+		enabled := true
+		_, nodes, err = l.svcCtx.Store.Node().FilterNodeList(l.ctx, &node.FilterNodeParams{
+			Page:    1,
+			Size:    1000,
+			NodeId:  nodeIDs,
+			Tag:     tags,
+			Enabled: &enabled,
+			Preload: true,
+		})
 	}
-	enabled := true
-	_, nodes, err := l.svcCtx.Store.Node().FilterNodeList(l.ctx, &node.FilterNodeParams{
-		Page:    1,
-		Size:    1000,
-		NodeId:  nodeIDs,
-		Tag:     tags,
-		Enabled: &enabled,
-		Preload: true,
-	})
 	if err != nil {
 		return nil, nil, err
 	}

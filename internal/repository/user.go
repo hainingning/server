@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/entity/order"
 	trafficEntity "github.com/perfect-panel/server/internal/model/entity/traffic"
 	"github.com/perfect-panel/server/internal/model/entity/user"
@@ -15,6 +16,7 @@ import (
 	"github.com/perfect-panel/server/pkg/cache"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/orm"
+	"github.com/perfect-panel/server/pkg/timeutil"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -79,6 +81,8 @@ type UserAuthRepo interface {
 
 // UserSubscriptionRepo manages user subscription records and their lifecycle.
 type UserSubscriptionRepo interface {
+	ResetTraffic(ctx context.Context, data *user.Subscribe, reason ResetReason, operationID ...string) error
+	ToggleSubscription(ctx context.Context, data *user.Subscribe) error
 	InsertSubscribe(ctx context.Context, data *user.Subscribe, tx ...*gorm.DB) error
 	FindOneSubscribe(ctx context.Context, id int64) (*user.Subscribe, error)
 	FindOneSubscribeForUpdate(ctx context.Context, id int64) (*user.Subscribe, error)
@@ -1286,7 +1290,15 @@ func (m *userRepo) DeleteSubscribe(ctx context.Context, token string, tx ...*gor
 		if len(tx) > 0 {
 			conn = tx[0]
 		}
-		return conn.Where("token = ?", token).Delete(&user.Subscribe{}).Error
+		return conn.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("token = ?", token).Delete(&user.Subscribe{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("user_subscribe_id = ?", data.Id).Delete(&resetReceipt{}).Error; err != nil {
+				return err
+			}
+			return tx.Where("user_subscribe_id = ?", data.Id).Delete(&backup.Usage{}).Error
+		})
 	})
 }
 
@@ -1324,7 +1336,15 @@ func (m *userRepo) DeleteSubscribeById(ctx context.Context, id int64, tx ...*gor
 		if len(tx) > 0 {
 			conn = tx[0]
 		}
-		return conn.Where("id = ?", id).Delete(&user.Subscribe{}).Error
+		return conn.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("id = ?", id).Delete(&user.Subscribe{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("user_subscribe_id = ?", data.Id).Delete(&resetReceipt{}).Error; err != nil {
+				return err
+			}
+			return tx.Where("user_subscribe_id = ?", data.Id).Delete(&backup.Usage{}).Error
+		})
 	})
 }
 
@@ -1547,7 +1567,15 @@ func (m *userRepo) MarkSubscribesFinished(ctx context.Context, ids []int64, stat
 		if len(tx) > 0 {
 			conn = tx[0]
 		}
-		return conn.Model(&user.Subscribe{}).Where("id IN ?", ids).Updates(map[string]interface{}{
+		// A concurrent reset or cancellation may have invalidated a scan result.
+		query := conn.Model(&user.Subscribe{}).Where("id IN ? AND status IN ?", ids, []int64{0, 1})
+		if status == user.SubscribeStatusFinished {
+			query = query.Where("traffic > 0 AND upload + download >= traffic")
+		}
+		if status == user.SubscribeStatusExpired {
+			query = query.Where("expire_time < ? AND expire_time != ?", finishedAt, time.Unix(0, 0))
+		}
+		return query.Updates(map[string]interface{}{
 			"status":      status,
 			"finished_at": finishedAt,
 		}).Error
@@ -1597,13 +1625,7 @@ func (m *userRepo) ResetSubscribeTrafficByIds(ctx context.Context, ids []int64, 
 		if len(tx) > 0 {
 			conn = tx[0]
 		}
-		return conn.Model(&user.Subscribe{}).Where("id IN ?", ids).
-			Updates(map[string]interface{}{
-				"upload":      0,
-				"download":    0,
-				"status":      1,
-				"finished_at": nil,
-			}).Error
+		return conn.Transaction(func(db *gorm.DB) error { return scheduledReset(db, ids, timeutil.Now()) })
 	})
 }
 

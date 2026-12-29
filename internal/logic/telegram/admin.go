@@ -11,6 +11,7 @@ import (
 	"github.com/perfect-panel/server/internal/model/entity/log"
 	"github.com/perfect-panel/server/internal/model/entity/ticket"
 	"github.com/perfect-panel/server/internal/model/entity/user"
+	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/random"
 	"github.com/perfect-panel/server/pkg/timeutil"
@@ -530,7 +531,7 @@ func (a *TelegramAdmin) confirmResetTraffic(msg *tgbotapi.Message, adminUser *us
 	}
 	actionID := a.saveAction("reset", adminUser.Id, strconv.FormatInt(subID, 10), sub.Token)
 	usedStr := trafficGB(sub.Download + sub.Upload)
-	_ = a.sendMessage(fmt.Sprintf("确认重置 订阅(ID:%d)流量？\n  已用：%s\n\n/confirm_%s 确认\n/cancel_%s 取消",
+	_ = a.sendMessage(fmt.Sprintf("确认重置订阅 (ID:%d) 的主流量及已配置的备用流量？\n  已用：%s\n\n/confirm_%s 确认\n/cancel_%s 取消",
 		subID, usedStr, actionID, actionID),
 		msg.Chat.ID)
 }
@@ -598,9 +599,7 @@ func (a *TelegramAdmin) confirmAction(msg *tgbotapi.Message, adminUser *user.Use
 			_ = a.sendMessage("订阅不存在。", msg.Chat.ID)
 			return
 		}
-		userSub.Download = 0
-		userSub.Upload = 0
-		if err := a.deps.Subscriptions.UpdateSubscribe(a.ctx, userSub); err != nil {
+		if err := a.deps.Subscriptions.ResetTraffic(a.ctx, userSub, repository.ResetAdmin, "telegram:"+actionID); err != nil {
 			a.Errorw("reset traffic failed", logger.Field("error", err.Error()))
 			_ = a.sendMessage("重置流量失败。", msg.Chat.ID)
 			return
@@ -615,14 +614,11 @@ func (a *TelegramAdmin) confirmAction(msg *tgbotapi.Message, adminUser *user.Use
 			_ = a.sendMessage("订阅不存在。", msg.Chat.ID)
 			return
 		}
-		var newStatus uint8 = 1
-		opLabel := "已启用"
-		if userSub.Status == 1 {
-			newStatus = 5
-			opLabel = "已暂停"
+		opLabel := "已暂停"
+		if userSub.Status == 5 {
+			opLabel = "已启用"
 		}
-		userSub.Status = newStatus
-		if err := a.deps.Subscriptions.UpdateSubscribe(a.ctx, userSub); err != nil {
+		if err := a.deps.Subscriptions.ToggleSubscription(a.ctx, userSub); err != nil {
 			a.Errorw("toggle sub failed", logger.Field("error", err.Error()))
 			_ = a.sendMessage("操作失败。", msg.Chat.ID)
 			return

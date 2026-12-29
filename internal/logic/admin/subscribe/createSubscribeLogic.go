@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/subscribe"
+	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/tool"
@@ -62,8 +64,17 @@ func (l *CreateSubscribeLogic) CreateSubscribe(req *dto.CreateSubscribeRequest) 
 		RenewalReset:      req.RenewalReset,
 		ShowOriginalPrice: req.ShowOriginalPrice,
 	}
-	err := l.svcCtx.Store.Subscribe().Insert(l.ctx, sub)
+	err := l.svcCtx.Store.InTx(l.ctx, func(store repository.Store) error {
+		if err := store.Subscribe().Insert(l.ctx, sub); err != nil {
+			return err
+		}
+		return backup.SaveRule(store.DB().WithContext(l.ctx), sub, req.BackupRule)
+	})
 	if err != nil {
+		var invalid *xerr.CodeError
+		if errors.As(err, &invalid) {
+			return invalid
+		}
 		l.Logger.Error("[CreateSubscribeLogic] create subscribe error: ", logger.Field("error", err.Error()))
 		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseInsertError), "create subscribe error: %v", err.Error())
 	}

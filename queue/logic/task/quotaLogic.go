@@ -16,6 +16,7 @@ import (
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/timeutil"
 	"github.com/perfect-panel/server/pkg/tool"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -167,6 +168,14 @@ func (l *QuotaTaskLogic) getSubscribes(ctx context.Context, subscriberIDs []int6
 
 func (l *QuotaTaskLogic) processSubscribes(ctx context.Context, subscribes []*user.Subscribe, content task.QuotaContent, taskInfo *task.Task) error {
 	return l.svcCtx.Store.InTx(ctx, func(store repository.Store) error {
+		// Recheck in the transaction. Two workers may have read status=0 together.
+		var current task.Task
+		if err := store.DB().WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, taskInfo.Id).Error; err != nil {
+			return err
+		}
+		if current.Status != 0 {
+			return nil
+		}
 		var errors []ErrorInfo
 		now := timeutil.Now()
 
@@ -244,13 +253,6 @@ func (l *QuotaTaskLogic) processSubscription(ctx context.Context, store reposito
 		sub.Download = 0
 		sub.Upload = 0
 		updated = true
-		if err := l.createResetTrafficLog(ctx, store, sub.Id, sub.UserId, now); err != nil {
-			// 记录错误但不阻断整个任务,日志失败不影响主流程
-			*errors = append(*errors, ErrorInfo{
-				UserSubscribeId: sub.Id,
-				Error:           "create reset traffic log error: " + err.Error(),
-			})
-		}
 	}
 
 	// 处理赠送金
@@ -262,12 +264,23 @@ func (l *QuotaTaskLogic) processSubscription(ctx context.Context, store reposito
 
 	// 只有在有更新时才保存订阅信息
 	if updated {
-		if err := store.UserSubscription().UpdateSubscribe(ctx, sub); err != nil {
+		var err error
+		if content.ResetTraffic {
+			err = store.UserSubscription().ResetTraffic(ctx, sub, repository.ResetQuota)
+		} else {
+			err = store.UserSubscription().UpdateSubscribe(ctx, sub)
+		}
+		if err != nil {
 			*errors = append(*errors, ErrorInfo{
 				UserSubscribeId: sub.Id,
 				Error:           "update subscription error: " + err.Error(),
 			})
 			return nil
+		}
+		if content.ResetTraffic {
+			if err := l.createResetTrafficLog(ctx, store, sub.Id, sub.UserId, now); err != nil {
+				return err
+			}
 		}
 	}
 

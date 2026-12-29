@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/perfect-panel/server/internal/model/dto"
-	"github.com/perfect-panel/server/internal/model/entity/user"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/xerr"
@@ -33,17 +32,7 @@ func (l *ToggleUserSubscribeStatusLogic) ToggleUserSubscribeStatus(req *dto.Togg
 		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), " FindOneSubscribe error: %v", err.Error())
 	}
 
-	switch userSub.Status {
-	case user.SubscribeStatusActive:
-		userSub.Status = user.SubscribeStatusStopped
-	case user.SubscribeStatusStopped:
-		userSub.Status = user.SubscribeStatusActive
-	default:
-		l.Errorw("invalid user subscribe status", logger.Field("userSubscribeId", req.UserSubscribeId), logger.Field("status", userSub.Status))
-		return errors.Wrapf(xerr.NewErrCodeMsg(xerr.ERROR, "invalid subscribe status"), "invalid user subscribe status: %d", userSub.Status)
-	}
-
-	err = l.svcCtx.Store.UserSubscription().UpdateSubscribe(l.ctx, userSub)
+	err = l.svcCtx.Store.UserSubscription().ToggleSubscription(l.ctx, userSub)
 	if err != nil {
 		l.Errorw("UpdateSubscribe error", logger.Field("error", err.Error()), logger.Field("userSubscribeId", req.UserSubscribeId))
 		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseUpdateError), " UpdateSubscribe error: %v", err.Error())

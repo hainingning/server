@@ -67,7 +67,8 @@ type ResetSubscribeTrafficLog struct {
 }
 
 type ResetUserSubscribeTrafficRequest struct {
-	UserSubscribeId int64 `json:"user_subscribe_id"`
+	RequestID       string `json:"request_id,omitempty" validate:"omitempty,max=64"`
+	UserSubscribeId int64  `json:"user_subscribe_id"`
 }
 
 type ServerPushUserTrafficRequest struct {

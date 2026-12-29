@@ -11,15 +11,17 @@ import (
 )
 
 type Proxy struct {
-	Sort    int
-	Name    string
-	Server  string
-	Port    uint16
-	Type    string
-	Tags    []string
-	Version int
-	Mode    string
-	Network string
+	ServerID int64
+	IsBackup bool
+	Sort     int
+	Name     string
+	Server   string
+	Port     uint16
+	Type     string
+	Tags     []string
+	Version  int
+	Mode     string
+	Network  string
 
 	// Security Options
 	Security          string
@@ -110,6 +112,7 @@ type User struct {
 }
 
 type Client struct {
+	BackupNotice   string
 	SiteName       string            // Name of the site
 	SubscribeName  string            // Name of the subscription
 	ClientTemplate string            // Template for the entire client configuration
@@ -129,9 +132,11 @@ func (c *Client) Build() ([]byte, error) {
 	proxies := make([]map[string]interface{}, len(c.Proxies))
 	for i, p := range c.Proxies {
 		proxies[i] = StructToMap(p)
+		delete(proxies[i], "ServerID")
 	}
 
 	err = tmpl.Execute(&buf, map[string]interface{}{
+		"BackupNotice":  c.BackupNotice,
 		"SiteName":      c.SiteName,
 		"SubscribeName": c.SubscribeName,
 		"OutputFormat":  c.OutputFormat,
@@ -144,12 +149,15 @@ func (c *Client) Build() ([]byte, error) {
 	}
 
 	result := buf.String()
+	if c.BackupNotice != "" && len(c.Proxies) > 0 {
+		result = c.addBackupNotice(result)
+	}
 	if c.OutputFormat == "base64" {
 		encoded := base64.StdEncoding.EncodeToString([]byte(result))
 		return []byte(encoded), nil
 	}
 
-	return buf.Bytes(), nil
+	return []byte(result), nil
 }
 
 func StructToMap(obj interface{}) map[string]interface{} {

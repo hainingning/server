@@ -280,25 +280,22 @@ func (l *ActivateOrderLogic) activateRenewalTx(ctx context.Context, store reposi
 }
 
 func (l *ActivateOrderLogic) updateSubscriptionForRenewalTx(ctx context.Context, store repository.Store, userSub *user.Subscribe, sub *subscribe.Subscribe, orderInfo *order.Order) error {
-	now := timeutil.Now()
+	return applyRenewal(ctx, store, userSub, sub, orderInfo, timeutil.Now())
+}
+
+func applyRenewal(ctx context.Context, store repository.Store, userSub *user.Subscribe, sub *subscribe.Subscribe, orderInfo *order.Order, now time.Time) error {
 	if userSub.ExpireTime.Before(now) {
 		userSub.ExpireTime = now
 	}
-	today := now.Day()
-	resetDay := userSub.ExpireTime.Day()
-	if (sub.RenewalReset != nil && *sub.RenewalReset) || today == resetDay {
-		userSub.Download = 0
-		userSub.Upload = 0
-	}
-	if userSub.FinishedAt != nil {
-		if userSub.FinishedAt.Before(now) && today > resetDay {
-			userSub.Download = 0
-			userSub.Upload = 0
-		}
-		userSub.FinishedAt = nil
-	}
+	today, resetDay := now.Day(), userSub.ExpireTime.Day()
+	reset := (sub.RenewalReset != nil && *sub.RenewalReset) || today == resetDay ||
+		(userSub.FinishedAt != nil && userSub.FinishedAt.Before(now) && today > resetDay)
+	userSub.FinishedAt = nil
 	userSub.ExpireTime = tool.AddTime(sub.UnitTime, orderInfo.Quantity, userSub.ExpireTime)
-	userSub.Status = 1
+	userSub.Status = user.SubscribeStatusActive
+	if reset {
+		return store.UserSubscription().ResetTraffic(ctx, userSub, repository.ResetRenewal)
+	}
 	return store.UserSubscription().UpdateSubscribe(ctx, userSub)
 }
 
@@ -314,11 +311,7 @@ func (l *ActivateOrderLogic) activateResetTrafficTx(ctx context.Context, store r
 	if userSub.UserId != orderInfo.UserId {
 		return nil, fmt.Errorf("reset subscription ownership mismatch")
 	}
-	userSub.Download = 0
-	userSub.Upload = 0
-	userSub.Status = 1
-	userSub.FinishedAt = nil
-	if err := store.UserSubscription().UpdateSubscribe(ctx, userSub); err != nil {
+	if err := store.UserSubscription().ResetTraffic(ctx, userSub, repository.ResetPaid); err != nil {
 		return nil, err
 	}
 	sub, err := store.Subscribe().FindOne(ctx, userSub.SubscribeId)
@@ -900,38 +893,7 @@ func (l *ActivateOrderLogic) getUserSubscription(ctx context.Context, token stri
 // updateSubscriptionForRenewal updates subscription details for renewal including
 // expiration time extension and traffic reset if configured
 func (l *ActivateOrderLogic) updateSubscriptionForRenewal(ctx context.Context, userSub *user.Subscribe, sub *subscribe.Subscribe, orderInfo *order.Order) error {
-	now := timeutil.Now()
-	if userSub.ExpireTime.Before(now) {
-		userSub.ExpireTime = now
-	}
-	today := timeutil.Now().Day()
-	resetDay := userSub.ExpireTime.Day()
-
-	// Reset traffic if enabled
-	if (sub.RenewalReset != nil && *sub.RenewalReset) || today == resetDay {
-		userSub.Download = 0
-		userSub.Upload = 0
-	}
-
-	if userSub.FinishedAt != nil {
-		if userSub.FinishedAt.Before(now) && today > resetDay {
-			// reset user traffic if finished at is before now
-			userSub.Download = 0
-			userSub.Upload = 0
-		}
-
-		userSub.FinishedAt = nil
-	}
-
-	userSub.ExpireTime = tool.AddTime(sub.UnitTime, orderInfo.Quantity, userSub.ExpireTime)
-	userSub.Status = 1
-
-	if err := l.svc.Store.UserSubscription().UpdateSubscribe(ctx, userSub); err != nil {
-		logger.WithContext(ctx).Error("Update user subscribe failed", logger.Field("error", err.Error()))
-		return err
-	}
-
-	return nil
+	return applyRenewal(ctx, l.svc.Store, userSub, sub, orderInfo, timeutil.Now())
 }
 
 // ResetTraffic handles traffic quota reset for existing subscriptions
@@ -946,13 +908,10 @@ func (l *ActivateOrderLogic) ResetTraffic(ctx context.Context, orderInfo *order.
 		return err
 	}
 
-	// Reset traffic
-	userSub.Download = 0
-	userSub.Upload = 0
-	userSub.Status = 1
-	userSub.FinishedAt = nil
-
-	if err := l.svc.Store.UserSubscription().UpdateSubscribe(ctx, userSub); err != nil {
+	if userSub.UserId != orderInfo.UserId {
+		return fmt.Errorf("reset subscription ownership mismatch")
+	}
+	if err := l.svc.Store.UserSubscription().ResetTraffic(ctx, userSub, repository.ResetPaid); err != nil {
 		logger.WithContext(ctx).Error("Update user subscribe failed", logger.Field("error", err.Error()))
 		return err
 	}

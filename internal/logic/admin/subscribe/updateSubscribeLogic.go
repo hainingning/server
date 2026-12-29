@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/perfect-panel/server/pkg/device"
-
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/subscribe"
+	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/internal/svc"
+	"github.com/perfect-panel/server/pkg/device"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/tool"
 	"github.com/perfect-panel/server/pkg/xerr"
@@ -75,8 +76,17 @@ func (l *UpdateSubscribeLogic) UpdateSubscribe(req *dto.UpdateSubscribeRequest) 
 		RenewalReset:      req.RenewalReset,
 		ShowOriginalPrice: req.ShowOriginalPrice,
 	}
-	err = l.svcCtx.Store.Subscribe().Update(l.ctx, sub)
+	err = l.svcCtx.Store.InTx(l.ctx, func(store repository.Store) error {
+		if err := store.Subscribe().Update(l.ctx, sub); err != nil {
+			return err
+		}
+		return backup.SaveRule(store.DB().WithContext(l.ctx), sub, req.BackupRule)
+	})
 	if err != nil {
+		var invalid *xerr.CodeError
+		if errors.As(err, &invalid) {
+			return invalid
+		}
 		l.Logger.Error("[UpdateSubscribe] update subscribe failed", logger.Field("error", err.Error()), logger.Field("subscribe", sub))
 		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseUpdateError), "update subscribe error: %v", err.Error())
 	}

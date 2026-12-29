@@ -259,23 +259,25 @@ type UserStatisticsResponse struct {
 }
 
 type UserSubscribe struct {
-	Id          int64     `json:"id"`
-	UserId      int64     `json:"user_id"`
-	OrderId     int64     `json:"order_id"`
-	SubscribeId int64     `json:"subscribe_id"`
-	Subscribe   Subscribe `json:"subscribe"`
-	StartTime   int64     `json:"start_time"`
-	ExpireTime  int64     `json:"expire_time"`
-	FinishedAt  int64     `json:"finished_at"`
-	ResetTime   int64     `json:"reset_time"`
-	Traffic     int64     `json:"traffic"`
-	Download    int64     `json:"download"`
-	Upload      int64     `json:"upload"`
-	Token       string    `json:"token"`
-	Status      uint8     `json:"status"`
-	Short       string    `json:"short"`
-	CreatedAt   int64     `json:"created_at"`
-	UpdatedAt   int64     `json:"updated_at"`
+	MainAvailable *bool        `json:"main_available,omitempty"`
+	Backup        *BackupUsage `json:"backup,omitempty"`
+	Id            int64        `json:"id"`
+	UserId        int64        `json:"user_id"`
+	OrderId       int64        `json:"order_id"`
+	SubscribeId   int64        `json:"subscribe_id"`
+	Subscribe     Subscribe    `json:"subscribe"`
+	StartTime     int64        `json:"start_time"`
+	ExpireTime    int64        `json:"expire_time"`
+	FinishedAt    int64        `json:"finished_at"`
+	ResetTime     int64        `json:"reset_time"`
+	Traffic       int64        `json:"traffic"`
+	Download      int64        `json:"download"`
+	Upload        int64        `json:"upload"`
+	Token         string       `json:"token"`
+	Status        uint8        `json:"status"`
+	Short         string       `json:"short"`
+	CreatedAt     int64        `json:"created_at"`
+	UpdatedAt     int64        `json:"updated_at"`
 }
 
 type UserSubscribeDetail struct {
@@ -325,4 +327,11 @@ type UserSubscribeLog struct {
 	IP              string `json:"ip"`
 	UserAgent       string `json:"user_agent"`
 	Timestamp       int64  `json:"timestamp"`
+}
+type BackupUsage struct {
+	Label          string `json:"label"`
+	LimitBytes     int64  `json:"limit_bytes"`
+	UsedBytes      int64  `json:"used_bytes"`
+	RemainingBytes int64  `json:"remaining_bytes"`
+	Available      bool   `json:"available"`
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/node"
 	"github.com/perfect-panel/server/internal/model/entity/user"
@@ -48,7 +49,7 @@ func (l *QueryUserSubscribeNodeListLogic) QueryUserSubscribeNodeList() (resp *dt
 	for _, us := range userSubscribes {
 		userSubscribe, err := l.getUserSubscribe(us.Token)
 		if err != nil {
-			l.Errorw("[SubscribeLogic] Get user subscribe failed", logger.Field("error", err.Error()), logger.Field("token", userSubscribe.Token))
+			l.Errorw("[SubscribeLogic] Get user subscribe failed", logger.Field("error", err.Error()), logger.Field("subscription_id", us.Id))
 			return nil, err
 		}
 		nodes, err := l.getServers(userSubscribe)
@@ -88,7 +89,12 @@ func (l *QueryUserSubscribeNodeListLogic) QueryUserSubscribeNodeList() (resp *dt
 
 func (l *QueryUserSubscribeNodeListLogic) getServers(userSub *user.Subscribe) (userSubscribeNodes []*dto.UserSubscribeNodeInfo, err error) {
 	userSubscribeNodes = make([]*dto.UserSubscribeNodeInfo, 0)
-	if l.isSubscriptionExpired(userSub) || l.isTrafficExhausted(userSub) {
+	db := l.svcCtx.Store.DB().WithContext(l.ctx)
+	state, err := backup.Resolve(db, userSub, timeutil.Now())
+	if err != nil {
+		return nil, err
+	}
+	if state == nil && (l.isSubscriptionExpired(userSub) || l.isTrafficExhausted(userSub)) || state != nil && !state.MainOK && !state.BackupOK {
 		return l.createExpiredServers(), nil
 	}
 
@@ -112,7 +118,12 @@ func (l *QueryUserSubscribeNodeListLogic) getServers(userSub *user.Subscribe) (u
 
 	enable := true
 
-	nodes, err := l.filterSubscribeNodes(nodeIds, tags, enable)
+	var nodes []*node.Node
+	if state == nil {
+		nodes, err = l.filterSubscribeNodes(nodeIds, tags, enable)
+	} else {
+		nodes, err = state.ClientNodes(db, subDetails)
+	}
 	if err != nil {
 		l.Errorw("[Generate Subscribe]find server details error: %v", logger.Field("error", err.Error()))
 		return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "find server details error: %v", err.Error())

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
@@ -41,6 +42,9 @@ func (l *UpdateNodeLogic) UpdateNode(req *dto.UpdateNodeRequest) error {
 	data.Address = req.Address
 	data.Protocol = req.Protocol
 	data.Enabled = req.Enabled
+	if err := backup.ValidateNode(l.svcCtx.Store.DB().WithContext(l.ctx), data); err != nil {
+		return err
+	}
 	err = nodeStore.UpdateNode(l.ctx, data)
 	if err != nil {
 		l.Errorw("[UpdateNode] Update Database Error: ", logger.Field("error", err.Error()))

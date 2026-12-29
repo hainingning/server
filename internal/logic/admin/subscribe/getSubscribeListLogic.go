@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/subscribe"
 	"github.com/perfect-panel/server/internal/svc"
@@ -65,7 +66,12 @@ func (l *GetSubscribeListLogic) GetSubscribeList(req *dto.GetSubscribeListReques
 		return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "get user subscribe failed: %v", err.Error())
 	}
 
+	rules, err := backup.Rules(l.svcCtx.Store.DB().WithContext(l.ctx), subscribeIdList...)
+	if err != nil {
+		return nil, err
+	}
 	for i, item := range resultList {
+		resultList[i].BackupRule = rules[item.Id].DTO()
 		if sub, ok := subscribeMaps[item.Id]; ok {
 			resultList[i].Sold = sub
 		}

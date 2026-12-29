@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 
+	"github.com/perfect-panel/server/internal/backup"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/node"
 	"github.com/perfect-panel/server/internal/svc"
@@ -36,6 +37,9 @@ func (l *CreateNodeLogic) CreateNode(req *dto.CreateNodeRequest) error {
 		Address:  req.Address,
 		ServerId: req.ServerId,
 		Protocol: req.Protocol,
+	}
+	if err := backup.ValidateNode(l.svcCtx.Store.DB().WithContext(l.ctx), &data); err != nil {
+		return err
 	}
 	err := l.svcCtx.Store.Node().InsertNode(l.ctx, &data)
 	if err != nil {

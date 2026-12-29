@@ -4,6 +4,8 @@ import "time"
 
 //goland:noinspection GoNameStartsWithPackageName
 type TrafficLog struct {
+	IsBackup    bool
+	CycleNo     *int64
 	Id          int64     `gorm:"primaryKey"`
 	ServerId    int64     `gorm:"index:idx_server_id;not null;comment:Server ID"`
 	UserId      int64     `gorm:"index:idx_user_id;not null;comment:User ID"`

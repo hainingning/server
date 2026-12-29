@@ -10965,6 +10965,52 @@
                 }
             }
         },
+        "dto.BackupRule": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "limit_bytes": {
+                    "type": "integer"
+                },
+                "node_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "server_id": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.BackupUsage": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "limit_bytes": {
+                    "type": "integer"
+                },
+                "remaining_bytes": {
+                    "type": "integer"
+                },
+                "used_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
         "dto.BalanceLog": {
             "type": "object",
             "properties": {
@@ -11743,6 +11789,9 @@
             "properties": {
                 "allow_deduction": {
                     "type": "boolean"
+                },
+                "backup_rule": {
+                    "$ref": "#/definitions/dto.BackupRule"
                 },
                 "deduction_ratio": {
                     "type": "integer"
@@ -14403,6 +14452,9 @@
                 },
                 "subscribe_id": {
                     "type": "integer"
+                },
+                "user_subscribe_id": {
+                    "type": "integer"
                 }
             }
         },
@@ -14993,6 +15045,10 @@
         "dto.ResetUserSubscribeTrafficRequest": {
             "type": "object",
             "properties": {
+                "request_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
                 "user_subscribe_id": {
                     "type": "integer"
                 }
@@ -15486,6 +15542,9 @@
                 "allow_deduction": {
                     "type": "boolean"
                 },
+                "backup_rule": {
+                    "$ref": "#/definitions/dto.BackupRule"
+                },
                 "created_at": {
                     "type": "integer"
                 },
@@ -15704,6 +15763,9 @@
             "properties": {
                 "allow_deduction": {
                     "type": "boolean"
+                },
+                "backup_rule": {
+                    "$ref": "#/definitions/dto.BackupRule"
                 },
                 "created_at": {
                     "type": "integer"
@@ -16527,6 +16589,9 @@
                 "allow_deduction": {
                     "type": "boolean"
                 },
+                "backup_rule": {
+                    "$ref": "#/definitions/dto.BackupRule"
+                },
                 "deduction_ratio": {
                     "type": "integer"
                 },
@@ -17053,6 +17118,9 @@
         "dto.UserSubscribe": {
             "type": "object",
             "properties": {
+                "backup": {
+                    "$ref": "#/definitions/dto.BackupUsage"
+                },
                 "created_at": {
                     "type": "integer"
                 },
@@ -17067,6 +17135,9 @@
                 },
                 "id": {
                     "type": "integer"
+                },
+                "main_available": {
+                    "type": "boolean"
                 },
                 "order_id": {
                     "type": "integer"

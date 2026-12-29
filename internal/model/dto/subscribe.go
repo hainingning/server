@@ -29,6 +29,7 @@ type CreateSubscribeGroupRequest struct {
 }
 
 type CreateSubscribeRequest struct {
+	BackupRule        *BackupRule         `json:"backup_rule,omitempty"`
 	Name              string              `json:"name" validate:"required"`
 	Language          string              `json:"language"`
 	Description       string              `json:"description"`
@@ -126,6 +127,7 @@ type ResetAllSubscribeTokenResponse struct {
 }
 
 type Subscribe struct {
+	BackupRule        *BackupRule         `json:"backup_rule,omitempty"`
 	Id                int64               `json:"id"`
 	Name              string              `json:"name"`
 	Language          string              `json:"language"`
@@ -202,6 +204,7 @@ type UpdateSubscribeGroupRequest struct {
 }
 
 type UpdateSubscribeRequest struct {
+	BackupRule        *BackupRule         `json:"backup_rule,omitempty"`
 	Id                int64               `json:"id" validate:"required"`
 	Name              string              `json:"name" validate:"required"`
 	Language          string              `json:"language"`
@@ -225,4 +228,12 @@ type UpdateSubscribeRequest struct {
 	ResetCycle        int64               `json:"reset_cycle"`
 	RenewalReset      *bool               `json:"renewal_reset"`
 	ShowOriginalPrice bool                `json:"show_original_price"`
+}
+type BackupRule struct {
+	Enabled    bool    `json:"enabled"`
+	ServerID   int64   `json:"server_id"`
+	NodeIDs    []int64 `json:"node_ids"`
+	LimitBytes int64   `json:"limit_bytes"`
+	Label      string  `json:"label"`
+	Version    int64   `json:"version"`
 }

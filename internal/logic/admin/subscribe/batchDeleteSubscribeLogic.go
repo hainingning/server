@@ -41,6 +41,9 @@ func (l *BatchDeleteSubscribeLogic) BatchDeleteSubscribe(req *dto.BatchDeleteSub
 			if count > 0 {
 				return errorIsExistActiveUser
 			}
+			if err := checkBackupInUse(store, id); err != nil {
+				return err
+			}
 			if err := store.Subscribe().Delete(l.ctx, id); err != nil {
 				return err
 			}
