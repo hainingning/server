@@ -19,7 +19,7 @@ import (
 // @Produce json
 // @Security BearerAuth
 // @Param request body dto.CloseOrderRequest true "Request parameters"
-// @Success 200 {object} result.ResponseSuccessBean
+// @Success 200 {object} result.ResponseSuccessBean{data=dto.OrderStatusResponse}
 // @Router /v1/public/order/close [post]
 func CloseOrderHandler(svcCtx *svc.ServiceContext) app.HandlerFunc {
 	return func(c context.Context, ctx *app.RequestContext) {
@@ -35,7 +35,7 @@ func CloseOrderHandler(svcCtx *svc.ServiceContext) app.HandlerFunc {
 		}
 
 		l := order.NewCloseOrderLogic(c, svcCtx)
-		err := l.CloseOrder(&req)
-		result.HttpResult(ctx, nil, err)
+		resp, err := l.CloseOrder(&req)
+		result.HttpResult(ctx, resp, err)
 	}
 }

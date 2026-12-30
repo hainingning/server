@@ -54,6 +54,12 @@ func probeYifut(ctx context.Context, c yifutCloser, expected epayv2.Order, enabl
 		return first.TradeNo, nil
 	}
 	if !enabled {
+		// A previous manual close may have succeeded but lost its final query.
+		// A read-only retry can verify that receipt without sending another close.
+		confirmed, err := step(first.TradeNo, "verify", "")
+		if err != nil || confirmed {
+			return "", err
+		}
 		return "", ErrCannotClose
 	}
 	confirmed, err := step(first.TradeNo, "closing", "")
@@ -99,6 +105,9 @@ func (l *CloseOrderLogic) closeStep(o *order.Order, binding, trade, stage, recei
 			return err
 		}
 		confirmed = r.State == "confirmed"
+		if stage == "verify" {
+			return nil
+		}
 		if err = r.Save(l.ctx, tx); err != nil {
 			return ErrPaymentChecking
 		}
@@ -115,6 +124,11 @@ func (l *CloseOrderLogic) closeStep(o *order.Order, binding, trade, stage, recei
 func advanceClose(r *repository.PaymentReview, binding, trade, stage, receipt string) error {
 	ref := fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+trade)))
 	switch stage {
+	case "verify":
+		if r.State == "confirmed" && !strings.HasPrefix(r.Evidence, ref+":") {
+			return ErrPaymentChecking
+		}
+		return nil
 	case "closing":
 		if r.State == "confirmed" && strings.HasPrefix(r.Evidence, ref+":") {
 			return nil

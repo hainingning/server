@@ -11,6 +11,8 @@ import (
 	userEntity "github.com/perfect-panel/server/internal/model/entity/user"
 	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/internal/svc"
+	"github.com/perfect-panel/server/pkg/constant"
+	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
 
@@ -20,7 +22,10 @@ type closeOrderStore struct {
 	subscribes *closeSubscribeRepo
 	users      *closeUserRepo
 	logs       *closeLogRepo
+	db         *gorm.DB
 }
+
+func (s *closeOrderStore) DB() *gorm.DB { return s.db }
 
 func (s *closeOrderStore) InTx(_ context.Context, fn func(repository.Store) error) error {
 	return fn(s)
@@ -39,6 +44,25 @@ type closeOrderRepo struct {
 	from        uint8
 	to          uint8
 	deleteCalls int
+	requests    int
+	requestErr  error
+}
+
+func (r *closeOrderRepo) FindOneByOrderNoForUpdate(ctx context.Context, no string) (*orderEntity.Order, error) {
+	return r.FindOneByOrderNo(ctx, no)
+}
+
+func (r *closeOrderRepo) RequestCancellation(_ context.Context, current *orderEntity.Order) error {
+	r.requests++
+	if r.requestErr != nil {
+		return r.requestErr
+	}
+	r.order.CancelRequested = true
+	return nil
+}
+
+func orderOwner(id int64) context.Context {
+	return context.WithValue(context.Background(), constant.CtxKeyUser, &userEntity.User{Id: id})
 }
 
 func (r *closeOrderRepo) FindOneByOrderNo(_ context.Context, orderNo string) (*orderEntity.Order, error) {
@@ -135,6 +159,26 @@ func (r *closeLogRepo) Insert(_ context.Context, _ *logEntity.SystemLog) error {
 	return nil
 }
 
+func TestUnissuedPaymentClosesAndReleasesReservationOnce(t *testing.T) {
+	// Dry run returns an empty review: no previous URL or legacy marker.
+	db, err := gorm.Open(mysql.New(mysql.Config{SkipInitializeWithVersion: true}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"EPay", "EPayV2"} {
+		repo := &closeOrderRepo{order: &orderEntity.Order{Id: 1, OrderNo: "unissued", Status: 1, UserId: 7, Method: method, Type: 1, SubscribeId: 99, GiftAmount: 10}, transition: true}
+		s := &closeOrderStore{db: db, orders: repo, subscribes: &closeSubscribeRepo{sub: &subscribeEntity.Subscribe{Id: 99, Inventory: 3}},
+			users: &closeUserRepo{user: &userEntity.User{Id: 7, GiftAmount: 25}}, logs: &closeLogRepo{}}
+		l := NewCloseOrderLogic(orderOwner(7), &svc.ServiceContext{Store: s})
+		for i := 0; i < 2; i++ {
+			resp, err := l.CloseOrder(&dto.CloseOrderRequest{OrderNo: "unissued"})
+			if err != nil || resp.CancelPending || repo.order.Status != 3 || s.subscribes.sub.Inventory != 4 || s.users.user.GiftAmount != 35 || s.logs.insertCalls != 1 {
+				t.Fatalf("%s: unexpected release: %+v %v", method, resp, err)
+			}
+		}
+	}
+}
+
 func TestCloseOrderDoesNotOverwriteConcurrentPayment(t *testing.T) {
 	orders := &closeOrderRepo{
 		order:      &orderEntity.Order{Id: 1, OrderNo: "order-1", Status: 1},
@@ -142,7 +186,7 @@ func TestCloseOrderDoesNotOverwriteConcurrentPayment(t *testing.T) {
 	}
 	logic := NewCloseOrderLogic(context.Background(), &svc.ServiceContext{Store: &closeOrderStore{orders: orders}})
 
-	if err := logic.CloseOrder(&dto.CloseOrderRequest{OrderNo: "order-1"}); err != nil {
+	if _, err := logic.CloseAsAdmin(&dto.CloseOrderRequest{OrderNo: "order-1"}); err != nil {
 		t.Fatalf("CloseOrder: %v", err)
 	}
 	if orders.from != 1 || orders.to != 3 {
@@ -161,7 +205,7 @@ func TestCloseOrderRetainsGuestOrderAndRestoresInventory(t *testing.T) {
 	subscribes := &closeSubscribeRepo{sub: &subscribeEntity.Subscribe{Id: 99, Inventory: 2}}
 	logic := NewCloseOrderLogic(context.Background(), &svc.ServiceContext{Store: &closeOrderStore{orders: orders, subscribes: subscribes}})
 
-	if err := logic.CloseOrder(&dto.CloseOrderRequest{OrderNo: "guest-order"}); err != nil {
+	if _, err := logic.CloseAsAdmin(&dto.CloseOrderRequest{OrderNo: "guest-order"}); err != nil {
 		t.Fatalf("CloseOrder: %v", err)
 	}
 	if orders.order.Status != 3 {
@@ -187,7 +231,7 @@ func TestCloseOrderRefundsGiftAndRestoresInventory(t *testing.T) {
 		orders: orders, subscribes: subscribes, users: users, logs: logs,
 	}})
 
-	if err := logic.CloseOrder(&dto.CloseOrderRequest{OrderNo: "gift-order"}); err != nil {
+	if _, err := logic.CloseAsAdmin(&dto.CloseOrderRequest{OrderNo: "gift-order"}); err != nil {
 		t.Fatalf("CloseOrder: %v", err)
 	}
 	if users.updateCalls != 1 || users.user.GiftAmount != 50 || logs.insertCalls != 1 {

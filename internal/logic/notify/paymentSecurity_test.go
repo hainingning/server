@@ -315,6 +315,29 @@ func TestFinishedOrderDuplicateToleratesEmptyTradeNo(t *testing.T) {
 	}
 }
 
+func TestVerifiedPaymentWinsDuringCancellation(t *testing.T) {
+	redisServer := miniredis.RunT(t)
+	queue := asynq.NewClient(asynq.RedisClientOpt{Addr: redisServer.Addr()})
+	t.Cleanup(func() { _ = queue.Close() })
+	for _, method := range []string{"EPay", "EPayV2"} {
+		o := &order.Order{OrderNo: "pending-" + method, Method: method, Status: orderStatusPending, CancelRequested: true}
+		repo := &callbackOrderRepo{order: o}
+		s := &svc.ServiceContext{Store: callbackStore{orders: repo}, Queue: queue}
+		settle := SettleVerifiedPayment
+		if method == "EPayV2" {
+			settle = SettleYifut
+		}
+		for i := 0; i < 2; i++ {
+			if err := settle(context.Background(), s, o, "trade-1"); err != nil {
+				t.Fatal(method, err)
+			}
+		}
+		if repo.markCount != 1 || o.Status != orderStatusPaid || o.TradeNo != "trade-1" {
+			t.Fatal("late payment not settled exactly once", method)
+		}
+	}
+}
+
 func TestCancelledOrFailedOrderCannotSettle(t *testing.T) {
 	for _, status := range []uint8{3, 4} {
 		if err := validateOrderCanSettle(&order.Order{Status: status}); err == nil {

@@ -27,6 +27,7 @@ type OrderRepo interface {
 	FindOne(ctx context.Context, id int64) (*order.Order, error)
 	FindOneByOrderNo(ctx context.Context, orderNo string) (*order.Order, error)
 	FindOneByOrderNoForUpdate(ctx context.Context, orderNo string) (*order.Order, error)
+	RequestCancellation(ctx context.Context, current *order.Order) error
 	Update(ctx context.Context, data *order.Order, tx ...*gorm.DB) error
 	Delete(ctx context.Context, id int64, tx ...*gorm.DB) error
 	UpdateOrderStatusFrom(ctx context.Context, orderNo string, from, status uint8, tx ...*gorm.DB) (bool, error)
@@ -222,6 +223,23 @@ func orderListSearchCondition(conn *gorm.DB) string {
 	)
 }
 
+// RequestCancellation is called with the order row locked. Normal saves cannot
+// overwrite the intent; the financial status stays pending for late callbacks.
+func (m *orderRepo) RequestCancellation(ctx context.Context, current *order.Order) error {
+	return m.ExecCtx(ctx, func(conn *gorm.DB) error {
+		result := conn.Table(current.TableName()).
+			Where("id = ? AND status = ? AND cancel_requested = ?", current.Id, 1, false).
+			UpdateColumn("cancel_requested", true)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	}, m.getCacheKeys(current)...)
+}
+
 func (m *orderRepo) UpdateOrderStatusFrom(ctx context.Context, orderNo string, from, status uint8, tx ...*gorm.DB) (bool, error) {
 	orderInfo, err := m.FindOneByOrderNo(ctx, orderNo)
 	if err != nil {
@@ -232,9 +250,12 @@ func (m *orderRepo) UpdateOrderStatusFrom(ctx context.Context, orderNo string, f
 		if len(tx) > 0 {
 			conn = tx[0]
 		}
-		result := conn.Model(&order.Order{}).
-			Where("order_no = ? AND status = ?", orderNo, from).
-			Update("status", status)
+		query := conn.Model(&order.Order{}).Where("order_no = ? AND status = ?", orderNo, from)
+		if from == 1 && status == 2 {
+			// Local zero-amount/balance checkout. Verified callbacks use MarkOrderPaid.
+			query = query.Where("cancel_requested = ?", false)
+		}
+		result := query.Update("status", status)
 		updated = result.RowsAffected == 1
 		return result.Error
 	}, m.getCacheKeys(orderInfo)...)
@@ -256,7 +277,7 @@ func (m *orderRepo) UpdatePaymentExpectation(ctx context.Context, orderNo string
 			conn = tx[0]
 		}
 		result := conn.Model(&order.Order{}).
-			Where("order_no = ? AND status = ? AND payment_currency = ?", orderNo, uint8(1), "").
+			Where("order_no = ? AND status = ? AND payment_currency = ? AND cancel_requested = ?", orderNo, uint8(1), "", false).
 			Updates(map[string]interface{}{
 				"payment_amount":   amount,
 				"payment_currency": currency,
@@ -274,7 +295,7 @@ func (m *orderRepo) UpdatePaymentExpectation(ctx context.Context, orderNo string
 	if err != nil {
 		return false, err
 	}
-	return latest.Status == 1 && latest.PaymentAmount == amount && latest.PaymentCurrency == currency, nil
+	return latest.Status == 1 && !latest.CancelRequested && latest.PaymentAmount == amount && latest.PaymentCurrency == currency, nil
 }
 
 // SetPaymentTradeNoIfEmpty atomically claims the sole provider-side payment

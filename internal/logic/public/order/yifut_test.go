@@ -73,6 +73,26 @@ func TestYifutCloseDecisions(t *testing.T) {
 		})
 	}
 }
+func TestYifutReadOnlyRecheckAfterConfirmedClose(t *testing.T) {
+	r := &repository.PaymentReview{State: "issued", Evidence: "binding"}
+	step := func(trade, stage, receipt string) (bool, error) {
+		err := advanceClose(r, "binding", trade, stage, receipt)
+		return r.State == "confirmed", err
+	}
+	g := &simulatedClose{responses: []epayv2.Result{{TradeNo: "trade"}}}
+	o := epayv2.Order{Number: "order", Cents: 100}
+	if _, err := probeYifut(context.Background(), g, o, true, step); err != ErrPaymentChecking || r.State != "confirmed" {
+		t.Fatal("must not finalize until the post-close query succeeds")
+	}
+	g.responses = []epayv2.Result{{TradeNo: "other"}, {TradeNo: "trade"}}
+	if _, err := probeYifut(context.Background(), g, o, false, step); err != ErrPaymentChecking {
+		t.Fatal("accepted evidence for a different transaction")
+	}
+	if paid, err := probeYifut(context.Background(), g, o, false, step); err != nil || paid != "" || g.calls != 1 {
+		t.Fatal("did not reuse confirmed close exactly once", paid, err, g.calls)
+	}
+}
+
 func TestYifutCloseRechecksPendingAndIssuance(t *testing.T) {
 	o := order.Order{Id: 11, Method: "EPayV2", Status: 1, PaymentId: 7}
 	current := o

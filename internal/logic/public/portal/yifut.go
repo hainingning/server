@@ -93,7 +93,7 @@ func paymentForm(ctx context.Context, svcCtx *svc.ServiceContext, no string) (ur
 		if err != nil {
 			return err
 		}
-		if o.Status != 1 || o.Method != "EPayV2" || o.UserId <= 0 || o.Amount <= 0 || svcCtx.Config.Currency.Unit != "CNY" {
+		if o.Status != 1 || o.CancelRequested || o.Method != "EPayV2" || o.UserId <= 0 || o.Amount <= 0 || svcCtx.Config.Currency.Unit != "CNY" {
 			return epayv2.ErrInvalid
 		}
 		review, err := repository.LockReview(ctx, tx, o.Id)

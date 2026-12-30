@@ -7,6 +7,7 @@ import (
 	"github.com/hibiken/asynq"
 	publicOrder "github.com/perfect-panel/server/internal/logic/public/order"
 	"github.com/perfect-panel/server/internal/repository"
+	"github.com/perfect-panel/server/pkg/payment"
 	"github.com/perfect-panel/server/pkg/xerr"
 	"github.com/pkg/errors"
 
@@ -31,35 +32,35 @@ func NewUpdateOrderStatusLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 	}
 }
 
-func (l *UpdateOrderStatusLogic) UpdateOrderStatus(req *dto.UpdateOrderStatusRequest) error {
+func (l *UpdateOrderStatusLogic) UpdateOrderStatus(req *dto.UpdateOrderStatusRequest) (*dto.OrderStatusResponse, error) {
 	store := l.svcCtx.Store
 	info, err := store.Order().FindOne(l.ctx, req.Id)
 	if err != nil {
 		l.Errorw("[UpdateOrderStatus] FindOne error", logger.Field("error", err.Error()))
-		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "FindOne error: %v", err.Error())
+		return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "FindOne error: %v", err.Error())
 	}
 
 	// Orders have a deliberately narrow state machine. Arbitrary status writes
 	// could resurrect terminal orders or skip the activation workflow.
 	if req.Status != 2 && req.Status != 3 {
-		return errors.Wrapf(xerr.NewErrCodeMsg(400, "INVALID_ORDER_TRANSITION"), "only pending orders may be marked paid or closed")
+		return nil, errors.Wrapf(xerr.NewErrCodeMsg(400, "INVALID_ORDER_TRANSITION"), "only pending orders may be marked paid or closed")
 	}
 	if req.Status == 2 && req.TradeNo == "" {
-		return errors.Wrapf(xerr.NewErrCodeMsg(400, "TRADE_NO_REQUIRED"), "trade_no is required when marking an order paid")
+		return nil, errors.Wrapf(xerr.NewErrCodeMsg(400, "TRADE_NO_REQUIRED"), "trade_no is required when marking an order paid")
 	}
 	if req.Status == 3 && (req.PaymentId != 0 || req.TradeNo != "") {
-		return errors.Wrapf(xerr.NewErrCodeMsg(400, "INVALID_ORDER_CLOSE_REQUEST"), "payment_id and trade_no are not allowed when closing an order")
+		return nil, errors.Wrapf(xerr.NewErrCodeMsg(400, "INVALID_ORDER_CLOSE_REQUEST"), "payment_id and trade_no are not allowed when closing an order")
 	}
 
-	if info.Method == "EPay" || info.Method == "EPayV2" {
+	if payment.ParsePlatform(info.Method).RequiresVerifiedClose() {
 		if req.Status == 3 {
 			return publicOrder.NewCloseOrderLogic(l.ctx, l.svcCtx).CloseAsAdmin(&dto.CloseOrderRequest{OrderNo: info.OrderNo})
 		}
 		if info.Method == "EPayV2" {
-			return xerr.NewErrCodeMsg(400, "VERIFY_PAYMENT_AT_GATEWAY")
+			return nil, xerr.NewErrCodeMsg(400, "VERIFY_PAYMENT_AT_GATEWAY")
 		}
 		if req.PaymentId != 0 && req.PaymentId != info.PaymentId {
-			return xerr.NewErrCodeMsg(400, "PAYMENT_METHOD_MISMATCH")
+			return nil, xerr.NewErrCodeMsg(400, "PAYMENT_METHOD_MISMATCH")
 		}
 	}
 	var transitioned bool
@@ -102,24 +103,24 @@ func (l *UpdateOrderStatusLogic) UpdateOrderStatus(req *dto.UpdateOrderStatusReq
 	})
 	if err != nil {
 		l.Errorw("[UpdateOrderStatus] Transaction error", logger.Field("error", err.Error()))
-		return errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "Transaction error: %v", err.Error())
+		return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "Transaction error: %v", err.Error())
 	}
 	if req.Status != 2 || !transitioned {
-		return nil
+		return &dto.OrderStatusResponse{}, nil
 	}
 	payload, err := json.Marshal(queue.ForthwithActivateOrderPayload{OrderNo: info.OrderNo})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	task := asynq.NewTask(queue.ForthwithActivateOrder, payload)
 	_, err = l.svcCtx.Queue.EnqueueContext(l.ctx, task, asynq.TaskID(queue.ActivationTaskID(info.OrderNo)))
 	if errors.Is(err, asynq.ErrTaskIDConflict) {
-		return nil
+		return &dto.OrderStatusResponse{}, nil
 	}
 	if err != nil {
 		// The committed Paid state is a durable outbox; reconciliation will
 		// repair an enqueue failure without reversing a real payment.
-		return errors.Wrapf(xerr.NewErrCode(xerr.QueueEnqueueError), "enqueue activation: %v", err)
+		return nil, errors.Wrapf(xerr.NewErrCode(xerr.QueueEnqueueError), "enqueue activation: %v", err)
 	}
-	return nil
+	return &dto.OrderStatusResponse{}, nil
 }

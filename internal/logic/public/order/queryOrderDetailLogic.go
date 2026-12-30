@@ -43,6 +43,7 @@ func (l *QueryOrderDetailLogic) QueryOrderDetail(req *dto.QueryOrderDetailReques
 	}
 	resp = &dto.OrderDetail{}
 	tool.DeepCopy(resp, orderInfo)
+	resp.CancelPending = orderInfo.Status == 1 && orderInfo.CancelRequested
 	// Prevent commission amount leakage
 	resp.Commission = 0
 	return

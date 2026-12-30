@@ -19,7 +19,7 @@ import (
 // @Produce json
 // @Security BearerAuth
 // @Param request body dto.UpdateOrderStatusRequest true "Request parameters"
-// @Success 200 {object} result.ResponseSuccessBean
+// @Success 200 {object} result.ResponseSuccessBean{data=dto.OrderStatusResponse}
 // @Router /v1/admin/order/status [put]
 func UpdateOrderStatusHandler(svcCtx *svc.ServiceContext) app.HandlerFunc {
 	return func(c context.Context, ctx *app.RequestContext) {
@@ -35,7 +35,7 @@ func UpdateOrderStatusHandler(svcCtx *svc.ServiceContext) app.HandlerFunc {
 		}
 
 		l := order.NewUpdateOrderStatusLogic(c, svcCtx)
-		err := l.UpdateOrderStatus(&req)
-		result.HttpResult(ctx, nil, err)
+		resp, err := l.UpdateOrderStatus(&req)
+		result.HttpResult(ctx, resp, err)
 	}
 }

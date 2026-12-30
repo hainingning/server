@@ -9,6 +9,7 @@ import (
 	"github.com/perfect-panel/server/internal/model/entity/order"
 	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/pkg/logger"
+	"github.com/perfect-panel/server/pkg/payment"
 	"github.com/perfect-panel/server/pkg/xerr"
 )
 
@@ -17,6 +18,42 @@ var (
 	ErrPaymentChecking = xerr.NewErrCodeMsg(xerr.PaymentChecking, "PAYMENT_CHECKING")
 	ErrPaymentReceived = xerr.NewErrCodeMsg(xerr.PaymentReceived, "PAYMENT_RECEIVED")
 )
+
+// Serialize the intent with checkout issuance. Do not hold the lock during a
+// gateway request; a payment notification must still be able to settle.
+func (l *CloseOrderLogic) requestCancellation(expected *order.Order) (*order.Order, bool, error) {
+	var current *order.Order
+	var repeated bool
+	err := l.svcCtx.Store.InTx(l.ctx, func(tx repository.Store) error {
+		var err error
+		current, err = tx.Order().FindOneByOrderNoForUpdate(l.ctx, expected.OrderNo)
+		if err != nil {
+			return err
+		}
+		if current.Id != expected.Id || current.UserId != expected.UserId || current.Method != expected.Method || current.PaymentId != expected.PaymentId {
+			return ErrPaymentChecking
+		}
+		switch current.Status {
+		case 2, 5:
+			return ErrPaymentReceived
+		case 3:
+			return nil
+		case 1:
+			if current.CancelRequested {
+				repeated = true
+				return nil
+			}
+			if err := tx.Order().RequestCancellation(l.ctx, current); err != nil {
+				return err
+			}
+			current.CancelRequested = true
+			return nil
+		default:
+			return ErrPaymentChecking
+		}
+	})
+	return current, repeated, err
+}
 
 func checkPending(current, expected *order.Order) error {
 	if current.Status == 2 || current.Status == 5 {
@@ -53,7 +90,7 @@ func (l *CloseOrderLogic) ReconcileExpired(no string) error {
 	if o.Status != 1 {
 		return nil
 	}
-	if o.Method == "EPay" || o.Method == "EPayV2" {
+	if payment.ParsePlatform(o.Method).RequiresVerifiedClose() {
 		var due, manual bool
 		err = l.svcCtx.Store.InTx(l.ctx, func(tx repository.Store) error {
 			current, e := tx.Order().FindOneByOrderNoForUpdate(l.ctx, no)
@@ -64,11 +101,12 @@ func (l *CloseOrderLogic) ReconcileExpired(no string) error {
 			if e != nil {
 				return e
 			}
-			if review.State == "legacy" && current.PaymentCurrency == "" {
+			now := time.Now()
+			legacy := review.State == "legacy" && current.PaymentCurrency == ""
+			if legacy && (!current.CancelRequested || review.RetryAt < 0) {
 				return nil
 			}
-			now := time.Now()
-			if review.NeedsManualReview(now) {
+			if legacy || review.NeedsManualReview(now) {
 				manual = true
 				review.RetryAt = -1
 				return review.Save(l.ctx, tx)
@@ -86,7 +124,7 @@ func (l *CloseOrderLogic) ReconcileExpired(no string) error {
 			return err
 		}
 	}
-	err = l.close(&dto.CloseOrderRequest{OrderNo: no}, false, true)
+	_, err = l.close(&dto.CloseOrderRequest{OrderNo: no}, false, true)
 	if errors.Is(err, ErrCannotClose) || errors.Is(err, ErrPaymentReceived) {
 		return nil
 	}

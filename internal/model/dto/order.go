@@ -16,6 +16,10 @@ type CloseOrderRequest struct {
 	OrderNo string `json:"orderNo" validate:"required"`
 }
 
+type OrderStatusResponse struct {
+	CancelPending bool `json:"cancel_pending"`
+}
+
 type CreateOrderRequest struct {
 	UserId         int64  `json:"user_id" validate:"required"`
 	Type           uint8  `json:"type" validate:"required"`
@@ -48,6 +52,7 @@ type GetOrderListResponse struct {
 }
 
 type Order struct {
+	CancelPending  bool          `json:"cancel_pending,omitempty"`
 	Id             int64         `json:"id"`
 	UserId         int64         `json:"user_id"`
 	OrderNo        string        `json:"order_no"`
@@ -70,6 +75,7 @@ type Order struct {
 }
 
 type OrderDetail struct {
+	CancelPending  bool          `json:"cancel_pending,omitempty"`
 	Id             int64         `json:"id"`
 	UserId         int64         `json:"user_id"`
 	OrderNo        string        `json:"order_no"`
@@ -180,6 +186,7 @@ type QueryPurchaseOrderRequest struct {
 }
 
 type QueryPurchaseOrderResponse struct {
+	CancelPending  bool          `json:"cancel_pending,omitempty"`
 	OrderNo        string        `json:"order_no"`
 	Subscribe      Subscribe     `json:"subscribe"`
 	Quantity       int64         `json:"quantity"`

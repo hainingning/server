@@ -31,6 +31,12 @@ func (p Platform) String() string {
 	return "unsupported"
 }
 
+// RequiresVerifiedClose keeps issued checkouts payable by provider callback
+// until closure is proven, even after the customer requests cancellation.
+func (p Platform) RequiresVerifiedClose() bool {
+	return p == EPay || p == EPayV2
+}
+
 func ParsePlatform(s string) Platform {
 	if p, ok := platformNames[s]; ok {
 		return p

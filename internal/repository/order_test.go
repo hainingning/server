@@ -49,6 +49,21 @@ func TestOrderRepoMarkOrderPaidUsesPendingCondition(t *testing.T) {
 	}
 }
 
+func TestOrderRepoCancellationOnlyWritesIntentOnPendingOrder(t *testing.T) {
+	var logs bytes.Buffer
+	db, err := gorm.Open(mysql.New(mysql.Config{SkipInitializeWithVersion: true}), &gorm.Config{
+		DryRun: true, DisableAutomaticPing: true, SkipDefaultTransaction: true,
+		Logger: gormlogger.New(log.New(&logs, "", 0), gormlogger.Config{LogLevel: gormlogger.Info}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = newOrderRepo(db, nil).RequestCancellation(context.Background(), &order.Order{Id: 7, Status: 1})
+	if err != gorm.ErrRecordNotFound || !strings.Contains(logs.String(), "UPDATE `order` SET `cancel_requested`=true WHERE id = 7 AND status = 1 AND cancel_requested = false") {
+		t.Fatalf("dry run must not acknowledge a zero-row cancellation: %v %s", err, logs.String())
+	}
+}
+
 func TestOrderRepoFindOneByOrderNoForUpdateUsesRowLock(t *testing.T) {
 	var logs bytes.Buffer
 	db, err := gorm.Open(mysql.New(mysql.Config{
@@ -104,7 +119,7 @@ func TestOrderRepoUpdateOrderStatusFromUsesPendingCondition(t *testing.T) {
 		t.Fatal("dry-run update must not report an affected row")
 	}
 	sql := logs.String()
-	for _, want := range []string{"UPDATE `order`", "`status`=2", "WHERE order_no = 'order-123' AND status = 1"} {
+	for _, want := range []string{"UPDATE `order`", "`status`=2", "WHERE (order_no = 'order-123' AND status = 1) AND cancel_requested = false"} {
 		if !strings.Contains(sql, want) {
 			t.Fatalf("SQL missing %q:\n%s", want, sql)
 		}
@@ -133,7 +148,7 @@ func TestOrderRepoUpdatePaymentExpectationOnlyInitializesSnapshot(t *testing.T) 
 		t.Fatalf("UpdatePaymentExpectation: %v", err)
 	}
 	sql := logs.String()
-	for _, want := range []string{"UPDATE `order`", "`payment_amount`=1000", "`payment_currency`='CNY'", "WHERE order_no = 'order-123' AND status = 1 AND payment_currency = ''"} {
+	for _, want := range []string{"UPDATE `order`", "`payment_amount`=1000", "`payment_currency`='CNY'", "WHERE order_no = 'order-123' AND status = 1 AND payment_currency = '' AND cancel_requested = false"} {
 		if !strings.Contains(sql, want) {
 			t.Fatalf("SQL missing %q:\n%s", want, sql)
 		}

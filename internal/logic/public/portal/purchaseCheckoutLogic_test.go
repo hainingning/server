@@ -14,6 +14,7 @@ import (
 	orderEntity "github.com/perfect-panel/server/internal/model/entity/order"
 	userEntity "github.com/perfect-panel/server/internal/model/entity/user"
 	"github.com/perfect-panel/server/internal/repository"
+	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/constant"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
@@ -176,6 +177,29 @@ func TestBalancePaymentDoesNotDebitNonPendingOrder(t *testing.T) {
 	}
 	if len(store.logs.logs) != 0 {
 		t.Fatalf("unexpected logs: %d", len(store.logs.logs))
+	}
+}
+
+func (r *balancePaymentOrderRepo) FindOneByOrderNo(ctx context.Context, no string) (*orderEntity.Order, error) {
+	return r.FindOneByOrderNoForUpdate(ctx, no)
+}
+
+func TestCancellationBlocksCheckoutAndOutstandingTicket(t *testing.T) {
+	ctx := context.WithValue(context.Background(), constant.CtxKeyUser, &userEntity.User{Id: 7})
+	for _, method := range []string{"EPay", "EPayV2"} {
+		o := &orderEntity.Order{OrderNo: "pending", UserId: 7, Status: 1, CancelRequested: true, Method: method, Amount: 100}
+		store := &balancePaymentStore{orders: &balancePaymentOrderRepo{order: o}}
+		l := NewPurchaseCheckoutLogic(ctx, CheckoutDependencies{Store: NewCheckoutStore(store)})
+		if resp, err := l.PurchaseCheckout(&dto.CheckoutOrderRequest{OrderNo: o.OrderNo}); err == nil || resp != nil {
+			t.Fatal("checkout was issued during cancellation", method)
+		}
+		if method == "EPayV2" {
+			s := &svc.ServiceContext{Store: store}
+			s.Config.Currency.Unit = "CNY"
+			if form, err := paymentForm(ctx, s, o.OrderNo); err == nil || form != nil {
+				t.Fatal("outstanding ticket opened a cancelled checkout")
+			}
+		}
 	}
 }
 

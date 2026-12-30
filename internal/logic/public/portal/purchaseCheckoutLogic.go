@@ -207,6 +207,9 @@ func (l *PurchaseCheckoutLogic) PurchaseCheckout(req *dto.CheckoutOrderRequest) 
 	if err := l.authorizeCheckout(orderInfo, req); err != nil {
 		return nil, err
 	}
+	if orderInfo.CancelRequested {
+		return nil, xerr.NewErrCodeMsg(xerr.PaymentChecking, "PAYMENT_CHECKING")
+	}
 
 	// Retrieve payment method configuration
 	paymentConfig, err := l.deps.Store.FindPayment(l.ctx, orderInfo.PaymentId)

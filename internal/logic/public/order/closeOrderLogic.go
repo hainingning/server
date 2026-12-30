@@ -42,16 +42,16 @@ func NewCloseOrderLogic(ctx context.Context, svcCtx *svc.ServiceContext) *CloseO
 	}
 }
 
-func (l *CloseOrderLogic) CloseOrder(req *dto.CloseOrderRequest) error {
+func (l *CloseOrderLogic) CloseOrder(req *dto.CloseOrderRequest) (*dto.OrderStatusResponse, error) {
 	return l.close(req, false, false)
 }
 
 // CloseAsAdmin is called only by the authenticated admin handler.
-func (l *CloseOrderLogic) CloseAsAdmin(req *dto.CloseOrderRequest) error {
+func (l *CloseOrderLogic) CloseAsAdmin(req *dto.CloseOrderRequest) (*dto.OrderStatusResponse, error) {
 	return l.close(req, true, false)
 }
 
-func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin, automatic bool) error {
+func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin, automatic bool) (*dto.OrderStatusResponse, error) {
 	store := l.svcCtx.Store
 	// Find order information by order number
 	orderInfo, err := store.Order().FindOneByOrderNo(l.ctx, req.OrderNo)
@@ -60,25 +60,69 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin, automatic boo
 			logger.Field("error", err.Error()),
 			logger.Field("orderNo", req.OrderNo),
 		)
-		return xerr.NewErrCode(xerr.OrderNotExist)
+		return nil, xerr.NewErrCode(xerr.OrderNotExist)
 	}
 	// Public callers are authenticated by the route. Queue workers use a
 	// context without a user and are the only internal callers allowed to close
 	// any expired order.
-	if currentUser, ok := l.ctx.Value(constant.CtxKeyUser).(*user.User); !admin && ok && currentUser != nil && orderInfo.UserId != currentUser.Id {
-		return errors.New("order does not belong to the current user")
+	if !admin && !automatic {
+		currentUser, ok := l.ctx.Value(constant.CtxKeyUser).(*user.User)
+		if !ok || currentUser == nil || currentUser.Id <= 0 || orderInfo.UserId != currentUser.Id {
+			return nil, xerr.NewErrCode(xerr.InvalidAccess)
+		}
 	}
+	verifiedClose := paymentPlatform.ParsePlatform(orderInfo.Method).RequiresVerifiedClose()
 	// If the order status is not 1, it means that the order has been closed or paid
 	if orderInfo.Status != 1 {
-		if (orderInfo.Method == "EPay" || orderInfo.Method == "EPayV2") && (orderInfo.Status == 2 || orderInfo.Status == 5) {
-			return ErrPaymentReceived
+		if verifiedClose && (orderInfo.Status == 2 || orderInfo.Status == 5) {
+			return nil, ErrPaymentReceived
 		}
 		l.Infow("[CloseOrder] Order status is not 1",
 			logger.Field("orderNo", req.OrderNo),
 			logger.Field("status", orderInfo.Status),
 		)
-		return nil
+		return &dto.OrderStatusResponse{}, nil
 	}
+	if verifiedClose && !automatic {
+		current, repeated, err := l.requestCancellation(orderInfo)
+		if err != nil {
+			return nil, err
+		}
+		if current.Status == 3 {
+			return &dto.OrderStatusResponse{}, nil
+		}
+		if repeated && current.PaymentCurrency != "" && !admin {
+			return &dto.OrderStatusResponse{CancelPending: true}, nil
+		}
+		orderInfo = current
+	}
+	err = l.finalizeClose(orderInfo, automatic)
+	if verifiedClose && !automatic && (errors.Is(err, ErrCannotClose) || errors.Is(err, ErrPaymentChecking)) {
+		// A callback or another closer may have won while we contacted the provider.
+		current, readErr := store.Order().FindOneByOrderNo(l.ctx, req.OrderNo)
+		if readErr != nil {
+			return nil, readErr
+		}
+		switch current.Status {
+		case 1:
+			if current.CancelRequested {
+				return &dto.OrderStatusResponse{CancelPending: true}, nil
+			}
+		case 2, 5:
+			return nil, ErrPaymentReceived
+		case 3:
+			return &dto.OrderStatusResponse{}, nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &dto.OrderStatusResponse{}, nil
+}
+
+func (l *CloseOrderLogic) finalizeClose(orderInfo *order.Order, automatic bool) error {
+	store := l.svcCtx.Store
+	verifiedClose := paymentPlatform.ParsePlatform(orderInfo.Method).RequiresVerifiedClose()
 	settled, err := l.settleOrCancelGatewayOrder(orderInfo, automatic)
 	if err != nil {
 		return err
@@ -101,8 +145,8 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin, automatic boo
 	}
 
 	err = store.InTx(l.ctx, func(txStore repository.Store) error {
-		if orderInfo.Method == "EPay" || orderInfo.Method == "EPayV2" {
-			current, e := txStore.Order().FindOneByOrderNoForUpdate(l.ctx, req.OrderNo)
+		if verifiedClose {
+			current, e := txStore.Order().FindOneByOrderNoForUpdate(l.ctx, orderInfo.OrderNo)
 			if e != nil {
 				return e
 			}
@@ -117,16 +161,16 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin, automatic boo
 		// Only the still-pending order may be closed.  A payment callback can
 		// race this task, so an unconditional status write would otherwise turn
 		// a paid order back into a closed order.
-		closed, err := txStore.Order().UpdateOrderStatusFrom(l.ctx, req.OrderNo, 1, 3)
+		closed, err := txStore.Order().UpdateOrderStatusFrom(l.ctx, orderInfo.OrderNo, 1, 3)
 		if err != nil {
 			l.Errorw("[CloseOrder] Update order status failed",
 				logger.Field("error", err.Error()),
-				logger.Field("orderNo", req.OrderNo),
+				logger.Field("orderNo", orderInfo.OrderNo),
 			)
 			return err
 		}
 		if !closed {
-			if orderInfo.Method == "EPay" || orderInfo.Method == "EPayV2" {
+			if verifiedClose {
 				return ErrPaymentChecking
 			}
 			return nil

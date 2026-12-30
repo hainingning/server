@@ -3177,7 +3177,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/result.ResponseSuccessBean"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/result.ResponseSuccessBean"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.OrderStatusResponse"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     }
                 }
@@ -8405,7 +8417,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/result.ResponseSuccessBean"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/result.ResponseSuccessBean"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.OrderStatusResponse"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     }
                 }
@@ -13727,6 +13751,9 @@
                 "amount": {
                     "type": "integer"
                 },
+                "cancel_pending": {
+                    "type": "boolean"
+                },
                 "commission": {
                     "type": "integer"
                 },
@@ -13789,6 +13816,9 @@
                 "amount": {
                     "type": "integer"
                 },
+                "cancel_pending": {
+                    "type": "boolean"
+                },
                 "commission": {
                     "type": "integer"
                 },
@@ -13848,6 +13878,14 @@
                 },
                 "user_id": {
                     "type": "integer"
+                }
+            }
+        },
+        "dto.OrderStatusResponse": {
+            "type": "object",
+            "properties": {
+                "cancel_pending": {
+                    "type": "boolean"
                 }
             }
         },
@@ -14590,6 +14628,9 @@
             "properties": {
                 "amount": {
                     "type": "integer"
+                },
+                "cancel_pending": {
+                    "type": "boolean"
                 },
                 "coupon": {
                     "type": "string"

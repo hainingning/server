@@ -47,6 +47,7 @@ func (l *QueryOrderListLogic) QueryOrderList(req *dto.QueryOrderListRequest) (re
 	for _, item := range data {
 		var orderInfo dto.OrderDetail
 		tool.DeepCopy(&orderInfo, item)
+		orderInfo.CancelPending = item.Status == 1 && item.CancelRequested
 		// Prevent commission amount leakage
 		orderInfo.Commission = 0
 		resp.List = append(resp.List, orderInfo)

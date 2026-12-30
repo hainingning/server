@@ -77,6 +77,7 @@ func (l *QueryPurchaseOrderLogic) QueryPurchaseOrder(req *dto.QueryPurchaseOrder
 		FeeAmount:      orderInfo.FeeAmount,
 		Payment:        paymentInfo,
 		Status:         orderInfo.Status,
+		CancelPending:  orderInfo.Status == 1 && orderInfo.CancelRequested,
 		CreatedAt:      orderInfo.CreatedAt.UnixMilli(),
 		Token:          token,
 	}, nil

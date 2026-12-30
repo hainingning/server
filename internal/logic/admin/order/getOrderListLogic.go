@@ -35,6 +35,9 @@ func (l *GetOrderListLogic) GetOrderList(req *dto.GetOrderListRequest) (resp *dt
 	resp = &dto.GetOrderListResponse{}
 	resp.List = make([]dto.Order, 0)
 	tool.DeepCopy(&resp.List, list)
+	for i, item := range list {
+		resp.List[i].CancelPending = item.Status == 1 && item.CancelRequested
+	}
 	resp.Total = total
 	return
 }
