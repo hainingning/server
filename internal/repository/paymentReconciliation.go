@@ -35,9 +35,17 @@ func (r *PaymentReview) Save(ctx context.Context, tx Store) error {
 	return tx.DB().WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(r).Error
 }
 
+// A negative retry time hands the still-pending order to manual review without
+// overwriting its issuance/closure evidence or disabling payment callbacks.
+const MaxPaymentProbes = 24
+
+func (r *PaymentReview) NeedsManualReview(now time.Time) bool {
+	return r.Attempts >= MaxPaymentProbes && r.RetryAt >= 0 && now.Unix() >= r.RetryAt
+}
+
 // ScheduleProbe bounds repeated gateway lookups. An unpaid result is not a failure.
 func (r *PaymentReview) ScheduleProbe(now time.Time) bool {
-	if now.Unix() < r.RetryAt {
+	if r.RetryAt < 0 || r.Attempts >= MaxPaymentProbes || now.Unix() < r.RetryAt {
 		return false
 	}
 	delay := 5 * time.Minute << min(r.Attempts, 7)

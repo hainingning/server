@@ -65,6 +65,23 @@ func TestPaymentProbeBackoff(t *testing.T) {
 		now = time.Unix(r.RetryAt, 0)
 	}
 }
+func TestPaymentProbeLimitPreservesEvidence(t *testing.T) {
+	r := &repository.PaymentReview{State: "confirmed", Evidence: "proof"}
+	now := time.Unix(12345, 0)
+	for i := 0; i < repository.MaxPaymentProbes; i++ {
+		if !r.ScheduleProbe(now) || r.NeedsManualReview(now) {
+			t.Fatal("stopped before grace period")
+		}
+		now = time.Unix(r.RetryAt, 0)
+	}
+	if r.ScheduleProbe(now) || !r.NeedsManualReview(now) {
+		t.Fatal("unbounded payment probes")
+	}
+	r.RetryAt = -1
+	if r.NeedsManualReview(now) || r.ScheduleProbe(now) || r.State != "confirmed" || r.Evidence != "proof" {
+		t.Fatal("manual handoff repeated or lost evidence")
+	}
+}
 func TestCloseRenewalDoesNotCreateInventory(t *testing.T) {
 	for _, typ := range []uint8{2, 3} {
 		repo := &closeOrderRepo{order: &orders.Order{OrderNo: "example", Type: typ, SubscribeId: 1, Status: 1}, transition: true}

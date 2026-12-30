@@ -8,6 +8,7 @@ import (
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/order"
 	"github.com/perfect-panel/server/internal/repository"
+	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/xerr"
 )
 
@@ -53,7 +54,7 @@ func (l *CloseOrderLogic) ReconcileExpired(no string) error {
 		return nil
 	}
 	if o.Method == "EPay" || o.Method == "EPayV2" {
-		var due bool
+		var due, manual bool
 		err = l.svcCtx.Store.InTx(l.ctx, func(tx repository.Store) error {
 			current, e := tx.Order().FindOneByOrderNoForUpdate(l.ctx, no)
 			if e != nil || current.Status != 1 {
@@ -66,12 +67,21 @@ func (l *CloseOrderLogic) ReconcileExpired(no string) error {
 			if review.State == "legacy" && current.PaymentCurrency == "" {
 				return nil
 			}
-			due = review.ScheduleProbe(time.Now())
+			now := time.Now()
+			if review.NeedsManualReview(now) {
+				manual = true
+				review.RetryAt = -1
+				return review.Save(l.ctx, tx)
+			}
+			due = review.ScheduleProbe(now)
 			if !due {
 				return nil
 			}
 			return review.Save(l.ctx, tx)
 		})
+		if err == nil && manual {
+			l.Errorw("Pending payment requires manual reconciliation", logger.Field("orderId", o.Id))
+		}
 		if err != nil || !due {
 			return err
 		}
