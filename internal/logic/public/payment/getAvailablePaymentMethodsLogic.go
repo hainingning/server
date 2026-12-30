@@ -37,7 +37,7 @@ func (l *GetAvailablePaymentMethodsLogic) GetAvailablePaymentMethods() (resp *dt
 		List: make([]dto.PaymentMethod, 0),
 	}
 
-	tool.DeepCopy(&resp.List, paymentroute.Filter(l.ctx, data))
+	tool.DeepCopy(&resp.List, paymentroute.Filter(data, l.svcCtx.Config.Currency.Unit))
 
 	return
 }

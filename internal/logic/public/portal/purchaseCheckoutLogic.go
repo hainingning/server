@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/perfect-panel/server/internal/logic/paymentroute"
 	"github.com/perfect-panel/server/internal/model/entity/log"
 	"github.com/perfect-panel/server/internal/report"
 	"github.com/perfect-panel/server/internal/repository"
@@ -213,14 +214,16 @@ func (l *PurchaseCheckoutLogic) PurchaseCheckout(req *dto.CheckoutOrderRequest) 
 		l.Logger.Error("[PurchaseCheckout] Database query error", logger.Field("error", err.Error()), logger.Field("payment", orderInfo.Method))
 		return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "find payment method error: %v", err.Error())
 	}
-	if err := ensurePaymentAvailable(paymentConfig); err != nil {
+	if err := paymentroute.Validate(paymentConfig, l.deps.Config.CurrencyUnit); err != nil {
 		return nil, err
 	}
-	// Route to appropriate payment handler based on payment platform
-	if orderInfo.Method == "EPayV2" || paymentConfig.Platform == "EPayV2" {
-		return l.yifutCheckout(orderInfo, paymentConfig)
+	if orderInfo.PaymentId != paymentConfig.Id || orderInfo.Method != paymentConfig.Platform {
+		return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
 	}
+	// Route to appropriate payment handler based on payment platform
 	switch paymentPlatform.ParsePlatform(orderInfo.Method) {
+	case paymentPlatform.EPayV2:
+		return l.yifutCheckout(orderInfo, paymentConfig)
 	case paymentPlatform.EPay:
 		// Process EPay payment - generates payment URL for redirect
 		url, err := l.epayPayment(paymentConfig, orderInfo, req.ReturnUrl)

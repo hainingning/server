@@ -223,7 +223,9 @@ func TestEPayCredentialsRejectUnsupportedPlatform(t *testing.T) {
 }
 
 func TestValidateOrderPaymentRequiresExactConfigurationBinding(t *testing.T) {
-	paymentConfig := &payment.Payment{Id: 10, Platform: "EPay"}
+	// Disabling new checkouts must not reject a delayed payment for this method.
+	enabled := false
+	paymentConfig := &payment.Payment{Id: 10, Platform: "EPay", Enable: &enabled}
 	if err := validateOrderPayment(&order.Order{PaymentId: 10, Method: "EPay"}, paymentConfig); err != nil {
 		t.Fatalf("matching payment binding rejected: %v", err)
 	}

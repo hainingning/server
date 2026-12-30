@@ -167,7 +167,7 @@ func (l *PurchaseLogic) Purchase(req *dto.PurchaseOrderRequest) (resp *dto.Purch
 		l.Errorw("[Purchase] Database query error", logger.Field("error", err.Error()), logger.Field("payment", req.Payment))
 		return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "find payment method error: %v", err.Error())
 	}
-	if err := paymentroute.Validate(l.ctx, payment); err != nil {
+	if err := paymentroute.Validate(payment, l.svcCtx.Config.Currency.Unit); err != nil {
 		return nil, err
 	}
 	var feeAmount int64

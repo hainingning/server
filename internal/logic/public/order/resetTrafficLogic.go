@@ -77,7 +77,7 @@ func (l *ResetTrafficLogic) ResetTraffic(req *dto.ResetTrafficOrderRequest) (res
 		l.Errorw("[ResetTraffic] Database query error", logger.Field("error", err.Error()), logger.Field("payment", req.Payment))
 		return nil, errors.Wrapf(err, "find payment error: %v", err.Error())
 	}
-	if err := paymentroute.Validate(l.ctx, payment); err != nil {
+	if err := paymentroute.Validate(payment, l.svcCtx.Config.Currency.Unit); err != nil {
 		return nil, err
 	}
 	// create order

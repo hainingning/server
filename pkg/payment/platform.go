@@ -84,7 +84,7 @@ func GetSupportedPlatforms() []platform.Info {
 			PlatformURL: "https://www.yifut.com/doc/index.html",
 			PlatformFieldDescription: map[string]string{
 				"pid":        "Merchant ID",
-				"type":       "Payment type (alipay)",
+				"type":       "Gateway payment type (e.g. alipay)",
 				"channel_id": "Verified sub-channel ID (optional)",
 			},
 		},

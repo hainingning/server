@@ -80,7 +80,7 @@ func (l *PrePurchaseOrderLogic) PrePurchaseOrder(req *dto.PrePurchaseOrderReques
 		if payment.Platform == "EPayV2" {
 			return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
 		}
-		if err := paymentroute.Validate(l.ctx, payment); err != nil {
+		if err := paymentroute.Validate(payment, l.svcCtx.Config.Currency.Unit); err != nil {
 			return nil, err
 		}
 		// Calculate the handling fee

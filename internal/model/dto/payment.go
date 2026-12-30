@@ -71,6 +71,7 @@ type PaymentConfig struct {
 
 type PaymentMethod struct {
 	Id          int64  `json:"id"`
+	Enable      *bool  `json:"enable,omitempty"`
 	Name        string `json:"name"`
 	Platform    string `json:"platform"`
 	Description string `json:"description"`

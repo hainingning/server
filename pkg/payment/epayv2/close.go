@@ -5,14 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"os"
-	"strconv"
 )
 
 // Closing is a separate capability, never implied by V2 collection or "alipay".
 // Only opt in after the merchant has verified finality on the pinned sub-channel.
-func (c *Client) CanClose(id int64, automatic bool) bool {
-	return id > 0 && os.Getenv("PPANEL_YIFUT_V2_ID") == strconv.FormatInt(id, 10) &&
-		os.Getenv("PPANEL_YIFUT_CLOSE_ENABLED") == "true" &&
+func (c *Client) CanClose(automatic bool) bool {
+	return os.Getenv("PPANEL_YIFUT_CLOSE_ENABLED") == "true" &&
+		c.config.Type != "" && c.config.Type == os.Getenv("PPANEL_YIFUT_CLOSE_TYPE") &&
 		c.config.Channel != "" && c.config.Channel == os.Getenv("PPANEL_YIFUT_CLOSE_CHANNEL_ID") &&
 		(!automatic || os.Getenv("PPANEL_YIFUT_AUTO_CLOSE") == "true")
 }

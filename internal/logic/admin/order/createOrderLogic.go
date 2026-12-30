@@ -39,7 +39,7 @@ func (l *CreateOrderLogic) CreateOrder(req *dto.CreateOrderRequest) error {
 		return errors.Wrapf(xerr.NewErrCode(xerr.PaymentMethodNotFound), "PaymentMethod not found: %v", err.Error())
 	}
 
-	if err := paymentroute.ForUser(req.UserId, paymentMethod); err != nil {
+	if err := paymentroute.Validate(paymentMethod, l.svcCtx.Config.Currency.Unit); err != nil {
 		return err
 	}
 	if paymentMethod.Platform == "EPayV2" && req.TradeNo != "" {

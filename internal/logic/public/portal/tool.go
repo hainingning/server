@@ -4,7 +4,6 @@ import (
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/coupon"
 	"github.com/perfect-panel/server/internal/model/entity/payment"
-	paymentPlatform "github.com/perfect-panel/server/pkg/payment"
 	"github.com/perfect-panel/server/pkg/timeutil"
 	"github.com/perfect-panel/server/pkg/xerr"
 	"github.com/pkg/errors"
@@ -19,13 +18,6 @@ func getDiscount(discounts []dto.SubscribeDiscount, inputMonths int64) float64 {
 		}
 	}
 	return finalDiscount / float64(100)
-}
-
-func ensurePaymentAvailable(paymentInfo *payment.Payment) error {
-	if paymentInfo == nil || paymentInfo.Enable == nil || !*paymentInfo.Enable || paymentPlatform.ParsePlatform(paymentInfo.Platform) == paymentPlatform.UNSUPPORTED {
-		return errors.Wrapf(xerr.NewErrCode(xerr.PaymentMethodNotFound), "payment method is unavailable")
-	}
-	return nil
 }
 
 func calculateCoupon(amount int64, couponInfo *coupon.Coupon) int64 {

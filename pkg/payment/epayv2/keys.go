@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,11 +40,13 @@ func number(s string) bool {
 	return e == nil && n > 0 && strconv.FormatUint(n, 10) == s
 }
 
+var paymentType = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+
 func ParseConfig(data []byte) (Config, error) {
 	var c Config
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	if !json.Valid(data) || d.Decode(&c) != nil || !number(c.PID) || c.Type != "alipay" || (c.Channel != "" && !number(c.Channel)) {
+	if !json.Valid(data) || d.Decode(&c) != nil || !number(c.PID) || !paymentType.MatchString(c.Type) || (c.Channel != "" && !number(c.Channel)) {
 		return Config{}, ErrConfig
 	}
 	return c, nil

@@ -61,6 +61,9 @@ func (l *CreatePaymentMethodLogic) CreatePaymentMethod(req *dto.CreatePaymentMet
 		Enable:      req.Enable,
 		Token:       random.KeyNew(8, 1),
 	}
+	if err := validateEnabledMethod(paymentMethod, l.svcCtx.Config.Currency.Unit); err != nil {
+		return nil, err
+	}
 	err = l.svcCtx.Store.InTx(l.ctx, func(store repository.Store) error {
 		if req.Platform == "Stripe" {
 			var cfg paymentModel.StripeConfig

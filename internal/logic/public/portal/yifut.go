@@ -48,11 +48,8 @@ func (l *PurchaseCheckoutLogic) yifutCheckout(o *order.Order, p *payment.Payment
 		}
 		return &dto.CheckoutOrderResponse{Type: "balance"}, nil
 	}
-	base, e := paymentroute.Base()
+	base, e := paymentroute.Origin(p.Domain)
 	if e != nil || l.deps.YifutTickets == nil || o.Amount <= 0 || l.deps.Config.CurrencyUnit != "CNY" {
-		return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
-	}
-	if _, e = epayv2.Open(p.Config); e != nil {
 		return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
 	}
 	var buf [32]byte
@@ -90,12 +87,8 @@ func consumeTicket(ctx context.Context, client *redis.Client, ticket string) (st
 }
 
 func paymentForm(ctx context.Context, svcCtx *svc.ServiceContext, no string) (url.Values, error) {
-	base, e := paymentroute.Base()
-	if e != nil {
-		return nil, e
-	}
 	var values url.Values
-	e = svcCtx.Store.InTx(ctx, func(tx repository.Store) error {
+	e := svcCtx.Store.InTx(ctx, func(tx repository.Store) error {
 		o, err := tx.Order().FindOneByOrderNoForUpdate(ctx, no)
 		if err != nil {
 			return err
@@ -114,8 +107,12 @@ func paymentForm(ctx context.Context, svcCtx *svc.ServiceContext, no string) (ur
 			return epayv2.ErrInvalid
 		}
 		p, err := tx.Payment().FindOne(ctx, o.PaymentId)
-		if err != nil || p.Platform != o.Method || p.Id != o.PaymentId || p.Enable == nil || !*p.Enable || p.Token == "" {
+		if err != nil || p == nil || p.Platform != o.Method || p.Id != o.PaymentId || p.Enable == nil || !*p.Enable || p.Token == "" {
 			return epayv2.ErrConfig
+		}
+		base, err := paymentroute.Origin(p.Domain)
+		if err != nil {
+			return err
 		}
 		client, err := epayv2.Open(p.Config)
 		if err != nil {

@@ -143,7 +143,7 @@ func (l *PreCreateOrderLogic) PreCreateOrder(req *dto.PurchaseOrderRequest) (res
 			l.Errorw("[PreCreateOrder] Database query error", logger.Field("error", err.Error()), logger.Field("payment", req.Payment))
 			return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "find payment method error: %v", err.Error())
 		}
-		if err := paymentroute.Validate(l.ctx, payment); err != nil {
+		if err := paymentroute.Validate(payment, l.svcCtx.Config.Currency.Unit); err != nil {
 			return nil, err
 		}
 		// Calculate the handling fee

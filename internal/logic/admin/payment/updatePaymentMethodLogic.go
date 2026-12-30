@@ -52,6 +52,9 @@ func (l *UpdatePaymentMethodLogic) UpdatePaymentMethod(req *dto.UpdatePaymentMet
 	if config == "" {
 		return nil, errors.Wrapf(xerr.NewErrCodeMsg(400, "INVALID_PAYMENT_CONFIG"), "invalid payment config")
 	}
+	if samePaymentConfig(method.Config, config) {
+		config = method.Config
+	}
 	if method.Config != config || method.Domain != req.Domain {
 		pending, err := l.svcCtx.Store.Order().CountPendingByPaymentID(l.ctx, method.Id)
 		if err != nil {
@@ -63,6 +66,9 @@ func (l *UpdatePaymentMethodLogic) UpdatePaymentMethod(req *dto.UpdatePaymentMet
 	}
 	tool.DeepCopy(method, req)
 	method.Config = config
+	if err := validateEnabledMethod(method, l.svcCtx.Config.Currency.Unit); err != nil {
+		return nil, err
+	}
 	if err := paymentStore.Update(l.ctx, method); err != nil {
 		l.Errorw("update payment method error", logger.Field("id", req.Id), logger.Field("error", err.Error()))
 		return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseUpdateError), "update payment method error: %s", err.Error())

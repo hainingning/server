@@ -133,6 +133,22 @@ func TestQueryRequiresVerifiedSuccess(t *testing.T) {
 	}
 }
 
+func TestPaymentTypeComesFromMethod(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`{"pid":"123","type":"wxpay"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := clients(t)
+	c.config = cfg
+	form, err := c.Submit(Order{Number: "test", Cents: 500}, "test", "https://example.test/notify", "https://example.test/return")
+	if err != nil || form.Get("type") != "wxpay" {
+		t.Fatal("wrong payment type")
+	}
+	if _, err := ParseConfig([]byte(`{"pid":"123","type":"pay&money=1"}`)); err == nil {
+		t.Fatal("bad payment type accepted")
+	}
+}
+
 func TestRejectUntrustedParameters(t *testing.T) {
 	for _, raw := range []string{`{"code":0,"code":1}`, `{"code":[]}`, `{}{}`} {
 		if _, e := fields([]byte(raw)); e == nil {

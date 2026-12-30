@@ -13926,6 +13926,9 @@
                 "description": {
                     "type": "string"
                 },
+                "enable": {
+                    "type": "boolean"
+                },
                 "fee_amount": {
                     "type": "integer"
                 },

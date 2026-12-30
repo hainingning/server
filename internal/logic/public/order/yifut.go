@@ -26,7 +26,7 @@ func (l *CloseOrderLogic) settleYifut(o *order.Order, automatic bool) (bool, err
 		return false, ErrPaymentChecking
 	}
 	expected := epayv2.Order{Number: o.OrderNo, Cents: o.PaymentAmount}
-	paid, err := probeYifut(l.ctx, client, expected, client.CanClose(o.PaymentId, automatic), func(trade, stage, receipt string) (bool, error) {
+	paid, err := probeYifut(l.ctx, client, expected, client.CanClose(automatic), func(trade, stage, receipt string) (bool, error) {
 		return l.closeStep(o, client.Binding(), trade, stage, receipt)
 	})
 	if err != nil || paid == "" {
