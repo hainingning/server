@@ -17,6 +17,7 @@ import (
 // @Tags user
 // @Accept json
 // @Produce json
+// @Security BearerAuth
 // @Param request query dto.GetSubscriptionRequest false "Request parameters"
 // @Success 200 {object} result.ResponseSuccessBean{data=dto.GetSubscriptionResponse}
 // @Router /v1/public/portal/subscribe [get]

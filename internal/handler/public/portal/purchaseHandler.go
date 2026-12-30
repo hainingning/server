@@ -17,6 +17,7 @@ import (
 // @Tags user
 // @Accept json
 // @Produce json
+// @Security BearerAuth
 // @Param request body dto.PortalPurchaseRequest true "Request parameters"
 // @Success 200 {object} result.ResponseSuccessBean{data=dto.PortalPurchaseResponse}
 // @Router /v1/public/portal/purchase [post]

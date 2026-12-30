@@ -222,6 +222,56 @@ func TestRegisterHandlers_configuredRoutes(t *testing.T) {
 	}
 }
 
+func TestPortalAccessBeforeRequestBinding(t *testing.T) {
+	router := server.New()
+	registerPublicPortalRoutes(router, &svc.ServiceContext{})
+
+	for _, tc := range []struct {
+		method    string
+		path      string
+		anonymous uint32
+	}{
+		{http.MethodGet, "/subscribe", xerr.ErrorTokenEmpty},
+		{http.MethodPost, "/pre", xerr.ErrorTokenEmpty},
+		{http.MethodPost, "/purchase", xerr.ErrorTokenEmpty},
+		// Existing orders must still reach request validation without a session.
+		{http.MethodGet, "/order/status", xerr.InvalidParams},
+		{http.MethodPost, "/order/checkout", xerr.InvalidParams},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			for _, auth := range []struct {
+				token string
+				want  uint32
+			}{
+				{"", tc.anonymous},
+				{"invalid-session", xerr.ErrorTokenExpire},
+			} {
+				ctx := router.NewContext()
+				ctx.Request.SetRequestURI("/v1/public/portal" + tc.path)
+				ctx.Request.Header.SetMethod(tc.method)
+				if auth.token != "" {
+					ctx.Request.Header.Set("Authorization", auth.token)
+				}
+				if tc.method == http.MethodPost {
+					ctx.Request.Header.Set("Content-Type", "application/json")
+					ctx.Request.SetBodyString("{")
+				}
+				router.ServeHTTP(context.Background(), ctx)
+
+				var response struct {
+					Code uint32 `json:"code"`
+				}
+				if err := json.Unmarshal(ctx.Response.Body(), &response); err != nil {
+					t.Fatal(err)
+				}
+				if response.Code != auth.want {
+					t.Errorf("token %q: got code %d, want %d", auth.token, response.Code, auth.want)
+				}
+			}
+		})
+	}
+}
+
 func TestRegisterHandlers_middlewareContracts(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -23,12 +23,16 @@ func registerPublicDocumentRoutes(router *server.Hertz, serverCtx *svc.ServiceCo
 }
 
 func registerPublicPortalRoutes(router *server.Hertz, serverCtx *svc.ServiceContext) {
-	group := router.Group("/v1/public/portal")
-	group.Use(middleware.OptionalAuthMiddleware(serverCtx), middleware.DeviceMiddleware(serverCtx))
-	group.POST("/order/checkout", publicPortal.PurchaseCheckoutHandler(serverCtx))
-	group.GET("/order/status", publicPortal.QueryPurchaseOrderHandler(serverCtx))
-	group.GET("/payment-method", publicPortal.GetAvailablePaymentMethodsHandler(serverCtx))
-	group.POST("/pre", publicPortal.PrePurchaseOrderHandler(serverCtx))
-	group.POST("/purchase", publicPortal.PurchaseHandler(serverCtx))
-	group.GET("/subscribe", publicPortal.GetSubscriptionHandler(serverCtx))
+	portal := router.Group("/v1/public/portal")
+
+	// Existing orders can still use their checkout token without a login session.
+	checkout := portal.Group("", middleware.OptionalAuthMiddleware(serverCtx), middleware.DeviceMiddleware(serverCtx))
+	checkout.POST("/order/checkout", publicPortal.PurchaseCheckoutHandler(serverCtx))
+	checkout.GET("/order/status", publicPortal.QueryPurchaseOrderHandler(serverCtx))
+	checkout.GET("/payment-method", publicPortal.GetAvailablePaymentMethodsHandler(serverCtx))
+
+	plans := portal.Group("", middleware.AuthMiddleware(serverCtx), middleware.DeviceMiddleware(serverCtx))
+	plans.POST("/pre", publicPortal.PrePurchaseOrderHandler(serverCtx))
+	plans.POST("/purchase", publicPortal.PurchaseHandler(serverCtx))
+	plans.GET("/subscribe", publicPortal.GetSubscriptionHandler(serverCtx))
 }

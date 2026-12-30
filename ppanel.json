@@ -8923,6 +8923,11 @@
         },
         "/v1/public/portal/pre": {
             "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "consumes": [
                     "application/json"
                 ],
@@ -8968,6 +8973,11 @@
         },
         "/v1/public/portal/purchase": {
             "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "consumes": [
                     "application/json"
                 ],
@@ -9013,6 +9023,11 @@
         },
         "/v1/public/portal/subscribe": {
             "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "consumes": [
                     "application/json"
                 ],
