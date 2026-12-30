@@ -75,7 +75,8 @@ func LoggerMiddleware(svc *svc.ServiceContext) app.HandlerFunc {
 
 func sensitivePaymentRoute(path string) bool {
 	return strings.Contains(path, "/v1/notify/") || strings.Contains(path, "/v1/admin/payment") ||
-		strings.HasSuffix(path, "/portal/order/checkout") || strings.HasSuffix(path, "/portal/order/yifut")
+		strings.HasSuffix(path, "/portal/order/checkout") || strings.HasSuffix(path, "/portal/order/yifut") ||
+		strings.HasSuffix(path, "/portal/order/status") || strings.HasSuffix(path, "/portal/purchase")
 }
 
 func responseStatus(ctx *app.RequestContext) int {

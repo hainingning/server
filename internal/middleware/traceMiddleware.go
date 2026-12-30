@@ -34,17 +34,21 @@ func requestAttributes(ctx *app.RequestContext) []attribute.KeyValue {
 	protocolName, protocolVersion := protocolParts(ctx.Request.Header.GetProtocol())
 	clientHost, clientPort := remoteAddressParts(ctx.RemoteAddr())
 	uri := ctx.URI()
+	full, path, query, fragment := string(uri.FullURI()), string(uri.Path()), string(uri.QueryString()), string(uri.Hash())
+	if sensitivePaymentRoute(path) {
+		full, path, query, fragment = "[payment]", "[payment]", "", ""
+	}
 
 	return []attribute.KeyValue{
 		semconv.HTTPRequestMethodKey.String(string(ctx.Method())),
 		semconv.HTTPUserAgentKey.String(string(ctx.UserAgent())),
 		semconv.HTTPRequestContentLengthKey.Int64(int64(ctx.Request.Header.ContentLength())),
 
-		semconv.URLFullKey.String(string(uri.FullURI())),
+		semconv.URLFullKey.String(full),
 		semconv.URLSchemeKey.String(string(uri.Scheme())),
-		semconv.URLFragmentKey.String(string(uri.Hash())),
-		semconv.URLPathKey.String(string(uri.Path())),
-		semconv.URLQueryKey.String(string(uri.QueryString())),
+		semconv.URLFragmentKey.String(fragment),
+		semconv.URLPathKey.String(path),
+		semconv.URLQueryKey.String(query),
 
 		semconv.NetworkProtocolNameKey.String(protocolName),
 		semconv.NetworkProtocolVersionKey.String(protocolVersion),
@@ -107,7 +111,7 @@ func TraceMiddleware(_ *svc.ServiceContext) app.HandlerFunc {
 		if status > 0 {
 			span.SetAttributes(semconv.HTTPResponseStatusCodeKey.Int(status))
 		}
-		if err := requestError(ctx); err != nil {
+		if err := requestError(ctx); err != nil && !sensitivePaymentRoute(string(ctx.Path())) {
 			span.SetStatus(codes.Error, err.Error())
 			span.RecordError(err)
 		}
