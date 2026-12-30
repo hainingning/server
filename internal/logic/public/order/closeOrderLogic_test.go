@@ -155,7 +155,7 @@ func TestCloseOrderDoesNotOverwriteConcurrentPayment(t *testing.T) {
 
 func TestCloseOrderRetainsGuestOrderAndRestoresInventory(t *testing.T) {
 	orders := &closeOrderRepo{
-		order:      &orderEntity.Order{Id: 1, OrderNo: "guest-order", SubscribeId: 99, Status: 1},
+		order:      &orderEntity.Order{Id: 1, OrderNo: "guest-order", Type: 1, SubscribeId: 99, Status: 1},
 		transition: true,
 	}
 	subscribes := &closeSubscribeRepo{sub: &subscribeEntity.Subscribe{Id: 99, Inventory: 2}}
@@ -177,7 +177,7 @@ func TestCloseOrderRetainsGuestOrderAndRestoresInventory(t *testing.T) {
 
 func TestCloseOrderRefundsGiftAndRestoresInventory(t *testing.T) {
 	orders := &closeOrderRepo{
-		order:      &orderEntity.Order{Id: 1, OrderNo: "gift-order", UserId: 7, GiftAmount: 40, SubscribeId: 99, Status: 1},
+		order:      &orderEntity.Order{Id: 1, OrderNo: "gift-order", Type: 1, UserId: 7, GiftAmount: 40, SubscribeId: 99, Status: 1},
 		transition: true,
 	}
 	subscribes := &closeSubscribeRepo{sub: &subscribeEntity.Subscribe{Id: 99, Inventory: 2}}

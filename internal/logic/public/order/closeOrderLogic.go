@@ -10,6 +10,7 @@ import (
 	"github.com/perfect-panel/server/internal/model/entity/log"
 	"github.com/perfect-panel/server/pkg/payment/stripe"
 	"github.com/perfect-panel/server/pkg/timeutil"
+	"github.com/perfect-panel/server/pkg/xerr"
 
 	"github.com/perfect-panel/server/internal/logic/notify"
 	"github.com/perfect-panel/server/internal/model/dto"
@@ -42,6 +43,15 @@ func NewCloseOrderLogic(ctx context.Context, svcCtx *svc.ServiceContext) *CloseO
 }
 
 func (l *CloseOrderLogic) CloseOrder(req *dto.CloseOrderRequest) error {
+	return l.close(req, false)
+}
+
+// CloseAsAdmin is called only by the authenticated admin handler.
+func (l *CloseOrderLogic) CloseAsAdmin(req *dto.CloseOrderRequest) error {
+	return l.close(req, true)
+}
+
+func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin bool) error {
 	store := l.svcCtx.Store
 	// Find order information by order number
 	orderInfo, err := store.Order().FindOneByOrderNo(l.ctx, req.OrderNo)
@@ -50,12 +60,12 @@ func (l *CloseOrderLogic) CloseOrder(req *dto.CloseOrderRequest) error {
 			logger.Field("error", err.Error()),
 			logger.Field("orderNo", req.OrderNo),
 		)
-		return nil
+		return xerr.NewErrCode(xerr.OrderNotExist)
 	}
 	// Public callers are authenticated by the route. Queue workers use a
 	// context without a user and are the only internal callers allowed to close
 	// any expired order.
-	if currentUser, ok := l.ctx.Value(constant.CtxKeyUser).(*user.User); ok && currentUser != nil && orderInfo.UserId != currentUser.Id {
+	if currentUser, ok := l.ctx.Value(constant.CtxKeyUser).(*user.User); !admin && ok && currentUser != nil && orderInfo.UserId != currentUser.Id {
 		return errors.New("order does not belong to the current user")
 	}
 	// If the order status is not 1, it means that the order has been closed or paid
@@ -76,18 +86,30 @@ func (l *CloseOrderLogic) CloseOrder(req *dto.CloseOrderRequest) error {
 
 	// Only query subscribe info if SubscribeId is valid
 	var sub *subscribe.Subscribe
-	if orderInfo.SubscribeId > 0 {
+	if orderInfo.SubscribeId > 0 && orderInfo.Type == 1 {
 		sub, err = store.Subscribe().FindOne(l.ctx, orderInfo.SubscribeId)
 		if err != nil {
 			l.Errorw("[CloseOrder] Find subscribe info failed",
 				logger.Field("error", err.Error()),
 				logger.Field("subscribeId", orderInfo.SubscribeId),
 			)
-			return nil
+			return err
 		}
 	}
 
 	err = store.InTx(l.ctx, func(txStore repository.Store) error {
+		if orderInfo.Method == "EPay" {
+			current, e := txStore.Order().FindOneByOrderNoForUpdate(l.ctx, req.OrderNo)
+			if e != nil {
+				return e
+			}
+			if current.Status != 1 || current.PaymentCurrency != "" || current.Method != orderInfo.Method {
+				return ErrPaymentChecking
+			}
+			if e := allowLocalClose(l.ctx, txStore, current.Id); e != nil {
+				return e
+			}
+		}
 		// Only the still-pending order may be closed.  A payment callback can
 		// race this task, so an unconditional status write would otherwise turn
 		// a paid order back into a closed order.
@@ -266,19 +288,19 @@ func (l *CloseOrderLogic) settleEPayOrder(orderInfo *order.Order) (bool, error) 
 	}
 	result, err := epay.NewClient(config.Pid, config.Url, config.Key, config.Type).QueryOrder(orderInfo.OrderNo)
 	if err != nil {
-		return false, fmt.Errorf("cannot safely expire EPay order %s: %w", orderInfo.OrderNo, err)
+		return false, ErrPaymentChecking
 	}
 	if !result.Paid {
-		return false, fmt.Errorf("cannot safely expire unpaid EPay order %s; gateway does not provide cancellation", orderInfo.OrderNo)
+		return false, ErrCannotClose
 	}
 	amount, err := epay.ParseMoney(result.Money)
 	if err != nil || result.OrderNo != orderInfo.OrderNo || result.MerchantID != config.Pid || result.Type != config.Type || amount != orderInfo.PaymentAmount || result.TradeNo == "" {
-		return false, fmt.Errorf("EPay order %s query does not match payment expectation", orderInfo.OrderNo)
+		return false, ErrPaymentChecking
 	}
 	if err := notify.SettleVerifiedPayment(l.ctx, l.svcCtx, orderInfo, result.TradeNo); err != nil {
 		return false, err
 	}
-	return true, nil
+	return true, ErrPaymentReceived
 }
 
 // confirmationPayment Determine whether the payment is successful

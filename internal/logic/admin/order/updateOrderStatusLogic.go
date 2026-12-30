@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/hibiken/asynq"
+	publicOrder "github.com/perfect-panel/server/internal/logic/public/order"
 	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/pkg/xerr"
 	"github.com/pkg/errors"
@@ -50,6 +51,14 @@ func (l *UpdateOrderStatusLogic) UpdateOrderStatus(req *dto.UpdateOrderStatusReq
 		return errors.Wrapf(xerr.NewErrCodeMsg(400, "INVALID_ORDER_CLOSE_REQUEST"), "payment_id and trade_no are not allowed when closing an order")
 	}
 
+	if info.Method == "EPay" {
+		if req.Status == 3 {
+			return publicOrder.NewCloseOrderLogic(l.ctx, l.svcCtx).CloseAsAdmin(&dto.CloseOrderRequest{OrderNo: info.OrderNo})
+		}
+		if req.PaymentId != 0 && req.PaymentId != info.PaymentId {
+			return xerr.NewErrCodeMsg(400, "PAYMENT_METHOD_MISMATCH")
+		}
+	}
 	var transitioned bool
 	err = store.InTx(l.ctx, func(txStore repository.Store) error {
 		orderStore := txStore.Order()

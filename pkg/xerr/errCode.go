@@ -125,4 +125,7 @@ const (
 	OrderStatusError      uint32 = 61003
 	InsufficientOfPeriod  uint32 = 61004
 	ExistAvailableTraffic uint32 = 61005
+	PaymentCannotClose    uint32 = 61006
+	PaymentChecking       uint32 = 61007
+	PaymentReceived       uint32 = 61008
 )
