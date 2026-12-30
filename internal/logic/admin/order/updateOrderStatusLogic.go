@@ -51,9 +51,12 @@ func (l *UpdateOrderStatusLogic) UpdateOrderStatus(req *dto.UpdateOrderStatusReq
 		return errors.Wrapf(xerr.NewErrCodeMsg(400, "INVALID_ORDER_CLOSE_REQUEST"), "payment_id and trade_no are not allowed when closing an order")
 	}
 
-	if info.Method == "EPay" {
+	if info.Method == "EPay" || info.Method == "EPayV2" {
 		if req.Status == 3 {
 			return publicOrder.NewCloseOrderLogic(l.ctx, l.svcCtx).CloseAsAdmin(&dto.CloseOrderRequest{OrderNo: info.OrderNo})
+		}
+		if info.Method == "EPayV2" {
+			return xerr.NewErrCodeMsg(400, "VERIFY_PAYMENT_AT_GATEWAY")
 		}
 		if req.PaymentId != 0 && req.PaymentId != info.PaymentId {
 			return xerr.NewErrCodeMsg(400, "PAYMENT_METHOD_MISMATCH")
@@ -75,6 +78,9 @@ func (l *UpdateOrderStatusLogic) UpdateOrderStatus(req *dto.UpdateOrderStatusReq
 				paymentMethod, err := txStore.Payment().FindOne(l.ctx, req.PaymentId)
 				if err != nil {
 					return errors.Wrapf(xerr.NewErrCode(xerr.PaymentMethodNotFound), "payment method not found: %v", err)
+				}
+				if paymentMethod.Platform == "EPayV2" || paymentMethod.Platform == "EPay" && current.Method != "EPay" {
+					return xerr.NewErrCode(xerr.InvalidParams)
 				}
 				current.PaymentId = paymentMethod.Id
 				current.Method = paymentMethod.Platform

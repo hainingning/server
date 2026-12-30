@@ -29,6 +29,7 @@ func registerPublicPortalRoutes(router *server.Hertz, serverCtx *svc.ServiceCont
 	checkout := portal.Group("", middleware.OptionalAuthMiddleware(serverCtx), middleware.DeviceMiddleware(serverCtx))
 	checkout.POST("/order/checkout", publicPortal.PurchaseCheckoutHandler(serverCtx))
 	checkout.GET("/order/status", publicPortal.QueryPurchaseOrderHandler(serverCtx))
+	portal.GET("/order/yifut", publicPortal.YifutRedirectHandler(serverCtx))
 	checkout.GET("/payment-method", publicPortal.GetAvailablePaymentMethodsHandler(serverCtx))
 
 	plans := portal.Group("", middleware.AuthMiddleware(serverCtx), middleware.DeviceMiddleware(serverCtx))

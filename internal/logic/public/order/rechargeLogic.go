@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/perfect-panel/server/internal/logic/paymentroute"
 	"github.com/perfect-panel/server/pkg/constant"
 	"github.com/perfect-panel/server/pkg/xerr"
 
@@ -62,7 +63,7 @@ func (l *RechargeLogic) Recharge(req *dto.RechargeOrderRequest) (resp *dto.Recha
 		l.Errorw("[Recharge] Database query error", logger.Field("error", err.Error()), logger.Field("payment", req.Payment))
 		return nil, errors.Wrapf(err, "find payment error: %v", err.Error())
 	}
-	if err := ensurePaymentAvailable(payment); err != nil {
+	if err := paymentroute.Validate(l.ctx, payment); err != nil {
 		return nil, err
 	}
 	// Calculate the handling fee

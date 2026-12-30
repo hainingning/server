@@ -98,7 +98,7 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin bool) error {
 	}
 
 	err = store.InTx(l.ctx, func(txStore repository.Store) error {
-		if orderInfo.Method == "EPay" {
+		if orderInfo.Method == "EPay" || orderInfo.Method == "EPayV2" {
 			current, e := txStore.Order().FindOneByOrderNoForUpdate(l.ctx, req.OrderNo)
 			if e != nil {
 				return e
@@ -211,6 +211,8 @@ func (l *CloseOrderLogic) settleOrCancelGatewayOrder(orderInfo *order.Order) (bo
 		return l.settleOrCancelStripeOrder(orderInfo)
 	case paymentPlatform.EPay:
 		return l.settleEPayOrder(orderInfo)
+	case paymentPlatform.EPayV2:
+		return l.settleYifut(orderInfo)
 	default:
 		return false, nil
 	}

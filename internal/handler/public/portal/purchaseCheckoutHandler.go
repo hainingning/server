@@ -34,6 +34,7 @@ func PurchaseCheckoutHandler(svcCtx *svc.ServiceContext) app.HandlerFunc {
 		}
 
 		l := portal.NewPurchaseCheckoutLogic(c, portal.CheckoutDependencies{
+			YifutTickets:       svcCtx.Redis,
 			Store:              portal.NewCheckoutStore(svcCtx.Store),
 			GuestCheckoutCache: svcCtx.Redis,
 			ActivationQueue:    svcCtx.Queue,

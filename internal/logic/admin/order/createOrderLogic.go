@@ -3,6 +3,7 @@ package order
 import (
 	"context"
 
+	"github.com/perfect-panel/server/internal/logic/paymentroute"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/order"
 	"github.com/perfect-panel/server/internal/svc"
@@ -38,6 +39,12 @@ func (l *CreateOrderLogic) CreateOrder(req *dto.CreateOrderRequest) error {
 		return errors.Wrapf(xerr.NewErrCode(xerr.PaymentMethodNotFound), "PaymentMethod not found: %v", err.Error())
 	}
 
+	if err := paymentroute.ForUser(req.UserId, paymentMethod); err != nil {
+		return err
+	}
+	if paymentMethod.Platform == "EPayV2" && req.TradeNo != "" {
+		return xerr.NewErrCode(xerr.InvalidParams)
+	}
 	err = store.Order().Insert(l.ctx, &order.Order{
 		UserId:         req.UserId,
 		OrderNo:        tool.GenerateTradeNo(),

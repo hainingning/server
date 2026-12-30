@@ -12,6 +12,7 @@ import (
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
 	"github.com/perfect-panel/server/pkg/payment"
+	"github.com/perfect-panel/server/pkg/payment/epayv2"
 	"github.com/perfect-panel/server/pkg/payment/stripe"
 	"github.com/perfect-panel/server/pkg/random"
 	"github.com/perfect-panel/server/pkg/tool"
@@ -135,6 +136,13 @@ func parsePaymentPlatformConfig(ctx context.Context, platform payment.Platform, 
 		return handleConfig("Alipay", &paymentModel.AlipayF2FConfig{})
 	case payment.EPay:
 		return handleConfig("Epay", &paymentModel.EPayConfig{})
+	case payment.EPayV2:
+		cfg, err := epayv2.ParseConfig(data)
+		if err != nil {
+			return ""
+		}
+		safe, _ := json.Marshal(cfg)
+		return string(safe)
 	default:
 		return ""
 	}

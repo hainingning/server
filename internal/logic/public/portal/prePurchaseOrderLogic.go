@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/perfect-panel/server/internal/logic/paymentroute"
 	"github.com/perfect-panel/server/pkg/tool"
 
 	"github.com/perfect-panel/server/internal/model/dto"
@@ -76,7 +77,7 @@ func (l *PrePurchaseOrderLogic) PrePurchaseOrder(req *dto.PrePurchaseOrderReques
 			l.Logger.Error("[PreCreateOrder] Database query error", logger.Field("error", err.Error()), logger.Field("payment", req.Payment))
 			return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "find payment method error: %v", err.Error())
 		}
-		if err := ensurePaymentAvailable(payment); err != nil {
+		if err := paymentroute.Validate(l.ctx, payment); err != nil {
 			return nil, err
 		}
 		// Calculate the handling fee

@@ -2,8 +2,6 @@ package order
 
 import (
 	"github.com/perfect-panel/server/internal/model/entity/coupon"
-	paymentEntity "github.com/perfect-panel/server/internal/model/entity/payment"
-	paymentPlatform "github.com/perfect-panel/server/pkg/payment"
 	"github.com/perfect-panel/server/pkg/timeutil"
 	"github.com/perfect-panel/server/pkg/xerr"
 	"github.com/pkg/errors"
@@ -19,13 +17,6 @@ func ensureCouponEnabled(couponInfo *coupon.Coupon) error {
 	}
 	if couponInfo.ExpireTime <= 0 || now > couponInfo.ExpireTime {
 		return errors.Wrapf(xerr.NewErrCode(xerr.CouponExpired), "coupon expired")
-	}
-	return nil
-}
-
-func ensurePaymentAvailable(paymentInfo *paymentEntity.Payment) error {
-	if paymentInfo == nil || paymentInfo.Enable == nil || !*paymentInfo.Enable || paymentPlatform.ParsePlatform(paymentInfo.Platform) == paymentPlatform.UNSUPPORTED {
-		return errors.Wrapf(xerr.NewErrCode(xerr.PaymentMethodNotFound), "payment method is unavailable")
 	}
 	return nil
 }

@@ -91,6 +91,7 @@ GET /v1/public/order/detail github.com/perfect-panel/server/internal/handler.Que
 GET /v1/public/order/list github.com/perfect-panel/server/internal/handler.QueryOrderListHandler
 GET /v1/public/payment/methods github.com/perfect-panel/server/internal/handler.GetAvailablePaymentMethodsHandler
 GET /v1/public/portal/order/status github.com/perfect-panel/server/internal/handler.QueryPurchaseOrderHandler
+GET /v1/public/portal/order/yifut github.com/perfect-panel/server/internal/handler.YifutRedirectHandler
 GET /v1/public/portal/payment-method github.com/perfect-panel/server/internal/handler.GetAvailablePaymentMethodsHandler
 GET /v1/public/portal/subscribe github.com/perfect-panel/server/internal/handler.GetSubscriptionHandler
 GET /v1/public/subscribe/list github.com/perfect-panel/server/internal/handler.QuerySubscribeListHandler

@@ -8890,6 +8890,40 @@
                 }
             }
         },
+        "/v1/public/portal/order/yifut": {
+            "get": {
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "user"
+                ],
+                "summary": "Submit a single-use Yifut checkout",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Checkout ticket",
+                        "name": "ticket",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Payment form",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "Checkout unavailable",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/public/portal/payment-method": {
             "get": {
                 "produces": [

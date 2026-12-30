@@ -9,6 +9,7 @@ const (
 	AlipayF2F
 	EPay
 	Balance
+	EPayV2
 	UNSUPPORTED Platform = -1
 )
 
@@ -16,6 +17,7 @@ var platformNames = map[string]Platform{
 	"Stripe":      Stripe,
 	"AlipayF2F":   AlipayF2F,
 	"EPay":        EPay,
+	"EPayV2":      EPayV2,
 	"balance":     Balance,
 	"unsupported": UNSUPPORTED,
 }
@@ -41,7 +43,7 @@ func ParsePlatform(s string) Platform {
 // an internal checkout method rather than an administrator-configurable
 // gateway.
 func SupportedPlatformNames() []string {
-	return []string{Stripe.String(), AlipayF2F.String(), EPay.String(), Balance.String()}
+	return []string{Stripe.String(), AlipayF2F.String(), EPay.String(), EPayV2.String(), Balance.String()}
 }
 
 func GetSupportedPlatforms() []platform.Info {
@@ -75,6 +77,15 @@ func GetSupportedPlatforms() []platform.Info {
 				"url":  "URL",
 				"key":  "Key",
 				"type": "Type",
+			},
+		},
+		{
+			Platform:    EPayV2.String(),
+			PlatformURL: "https://www.yifut.com/doc/index.html",
+			PlatformFieldDescription: map[string]string{
+				"pid":        "Merchant ID",
+				"type":       "Payment type (alipay)",
+				"channel_id": "Verified sub-channel ID (optional)",
 			},
 		},
 	}

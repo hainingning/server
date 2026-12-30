@@ -3,6 +3,7 @@ package portal
 import (
 	"context"
 
+	"github.com/perfect-panel/server/internal/logic/paymentroute"
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/svc"
 	"github.com/perfect-panel/server/pkg/logger"
@@ -35,7 +36,7 @@ func (l *GetAvailablePaymentMethodsLogic) GetAvailablePaymentMethods() (resp *dt
 		List: make([]dto.PaymentMethod, 0),
 	}
 
-	tool.DeepCopy(&resp.List, data)
+	tool.DeepCopy(&resp.List, paymentroute.Filter(l.ctx, data))
 
 	return
 }

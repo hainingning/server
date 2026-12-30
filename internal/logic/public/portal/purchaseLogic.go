@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/hibiken/asynq"
+	"github.com/perfect-panel/server/internal/logic/paymentroute"
 	"github.com/pkg/errors"
 	"gorm.io/gorm"
 )
@@ -108,7 +109,7 @@ func (l *PurchaseLogic) Purchase(req *dto.PortalPurchaseRequest) (resp *dto.Port
 		l.Logger.Error("[Purchase] Database query error", logger.Field("error", err.Error()), logger.Field("payment", req.Payment))
 		return nil, errors.Wrapf(xerr.NewErrCode(xerr.PaymentMethodNotFound), "find payment method error: %v", err.Error())
 	}
-	if err := ensurePaymentAvailable(paymentConfig); err != nil {
+	if err := paymentroute.Validate(l.ctx, paymentConfig); err != nil {
 		return nil, err
 	}
 

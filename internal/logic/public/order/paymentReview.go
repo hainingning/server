@@ -3,9 +3,9 @@ package order
 import (
 	"context"
 	"errors"
-	"github.com/perfect-panel/server/internal/model/dto"
 	"time"
 
+	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/pkg/xerr"
 )
@@ -37,7 +37,7 @@ func (l *CloseOrderLogic) ReconcileExpired(no string) error {
 	if o.Status != 1 {
 		return nil
 	}
-	if o.Method == "EPay" {
+	if o.Method == "EPay" || o.Method == "EPayV2" {
 		var due bool
 		err = l.svcCtx.Store.InTx(l.ctx, func(tx repository.Store) error {
 			current, e := tx.Order().FindOneByOrderNoForUpdate(l.ctx, no)

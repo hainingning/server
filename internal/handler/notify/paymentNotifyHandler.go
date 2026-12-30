@@ -47,6 +47,13 @@ func PaymentNotifyHandler(svcCtx *svc.ServiceContext) app.HandlerFunc {
 		}
 
 		switch payment.ParsePlatform(platform) {
+		case payment.EPayV2:
+			params, err := uniqueFormValues(nativeFormValues(ctx))
+			if err != nil || string(ctx.Method()) != "GET" || notify.YifutNotify(c, svcCtx, params) != nil {
+				ctx.String(consts.StatusBadRequest, "payment not confirmed")
+				return
+			}
+			ctx.String(consts.StatusOK, "success")
 		case payment.EPay:
 			params, err := uniqueFormValues(nativeFormValues(ctx))
 			if err != nil {

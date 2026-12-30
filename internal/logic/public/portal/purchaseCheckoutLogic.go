@@ -46,6 +46,7 @@ type PurchaseCheckoutLogic struct {
 // checkout use case. Keep it specific to this use case instead of passing the
 // application-wide ServiceContext into business logic.
 type CheckoutDependencies struct {
+	YifutTickets       TicketStore
 	Store              CheckoutStore
 	GuestCheckoutCache GuestCheckoutCache
 	ActivationQueue    ActivationQueue
@@ -216,6 +217,9 @@ func (l *PurchaseCheckoutLogic) PurchaseCheckout(req *dto.CheckoutOrderRequest) 
 		return nil, err
 	}
 	// Route to appropriate payment handler based on payment platform
+	if orderInfo.Method == "EPayV2" || paymentConfig.Platform == "EPayV2" {
+		return l.yifutCheckout(orderInfo, paymentConfig)
+	}
 	switch paymentPlatform.ParsePlatform(orderInfo.Method) {
 	case paymentPlatform.EPay:
 		// Process EPay payment - generates payment URL for redirect

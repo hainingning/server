@@ -23,6 +23,11 @@ func LoggerMiddleware(svc *svc.ServiceContext) app.HandlerFunc {
 		method := string(ctx.Method())
 		path := string(ctx.Path())
 		host := string(ctx.Host())
+		uri, query := string(ctx.URI().RequestURI()), string(ctx.URI().QueryString())
+		sensitive := sensitivePaymentRoute(path)
+		if sensitive {
+			uri, query = "[payment]", ""
+		}
 
 		logs := []logger.LogField{
 			{
@@ -31,11 +36,11 @@ func LoggerMiddleware(svc *svc.ServiceContext) app.HandlerFunc {
 			},
 			{
 				Key:   "request",
-				Value: method + " " + host + string(ctx.URI().RequestURI()),
+				Value: method + " " + host + uri,
 			},
 			{
 				Key:   "query",
-				Value: string(ctx.URI().QueryString()),
+				Value: query,
 			},
 			{
 				Key:   "ip",
@@ -46,10 +51,10 @@ func LoggerMiddleware(svc *svc.ServiceContext) app.HandlerFunc {
 				Value: string(ctx.UserAgent()),
 			},
 		}
-		if errMessage := requestErrorMessage(ctx); errMessage != "" {
+		if errMessage := requestErrorMessage(ctx); !sensitive && errMessage != "" {
 			logs = append(logs, logger.Field("error", errMessage))
 		}
-		if shouldLogBody(method, path) {
+		if !sensitive && shouldLogBody(method, path) {
 			logs = append(logs, logger.Field("request_body", string(maskSensitiveFields(ctx.Request.Body(), []string{"password", "old_password", "new_password"}))))
 			logs = append(logs, logger.Field("response_body", string(ctx.Response.Body())))
 		} else if isBodyMethod(method) && isServerTelemetryPath(path) {
@@ -62,10 +67,15 @@ func LoggerMiddleware(svc *svc.ServiceContext) app.HandlerFunc {
 			logger.WithContext(c).Infow("HTTP Request", logs...)
 		}
 
-		if responseStatus == consts.StatusNotFound {
+		if !sensitive && responseStatus == consts.StatusNotFound {
 			logger.WithContext(c).Debugf("404 Not Found: Host:%s Path:%s IsPanDomain:%v", host, path, svc.Config.Subscribe.PanDomain)
 		}
 	}
+}
+
+func sensitivePaymentRoute(path string) bool {
+	return strings.Contains(path, "/v1/notify/") || strings.Contains(path, "/v1/admin/payment") ||
+		strings.HasSuffix(path, "/portal/order/checkout") || strings.HasSuffix(path, "/portal/order/yifut")
 }
 
 func responseStatus(ctx *app.RequestContext) int {
