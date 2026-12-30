@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/perfect-panel/server/internal/model/dto"
+	"github.com/perfect-panel/server/internal/model/entity/order"
 	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/pkg/xerr"
 )
@@ -16,12 +17,26 @@ var (
 	ErrPaymentReceived = xerr.NewErrCodeMsg(xerr.PaymentReceived, "PAYMENT_RECEIVED")
 )
 
-func allowLocalClose(ctx context.Context, tx repository.Store, id int64) error {
-	r, err := repository.LockReview(ctx, tx, id)
+func checkPending(current, expected *order.Order) error {
+	if current.Status == 2 || current.Status == 5 {
+		return ErrPaymentReceived
+	}
+	if current.Status != 1 || current.Id != expected.Id || current.Method != expected.Method || current.PaymentId != expected.PaymentId ||
+		current.PaymentCurrency != expected.PaymentCurrency || current.PaymentAmount != expected.PaymentAmount || current.Amount != expected.Amount || current.TradeNo != "" {
+		return ErrPaymentChecking
+	}
+	return nil
+}
+
+func allowLocalClose(ctx context.Context, tx repository.Store, current *order.Order) error {
+	r, err := repository.LockReview(ctx, tx, current.Id)
 	if err != nil {
 		return err
 	}
-	if r.State != "" {
+	if current.Method == "EPayV2" && current.PaymentCurrency == "CNY" && r.State == "confirmed" && r.Evidence != "" {
+		return nil
+	}
+	if r.State != "" || current.PaymentCurrency != "" {
 		return ErrPaymentChecking
 	}
 	return nil
@@ -61,7 +76,7 @@ func (l *CloseOrderLogic) ReconcileExpired(no string) error {
 			return err
 		}
 	}
-	err = l.CloseOrder(&dto.CloseOrderRequest{OrderNo: no})
+	err = l.close(&dto.CloseOrderRequest{OrderNo: no}, false, true)
 	if errors.Is(err, ErrCannotClose) || errors.Is(err, ErrPaymentReceived) {
 		return nil
 	}

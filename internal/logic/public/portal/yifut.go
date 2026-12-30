@@ -12,6 +12,7 @@ import (
 	"github.com/perfect-panel/server/internal/model/dto"
 	"github.com/perfect-panel/server/internal/model/entity/order"
 	"github.com/perfect-panel/server/internal/model/entity/payment"
+	"github.com/perfect-panel/server/internal/model/entity/user"
 	"github.com/perfect-panel/server/internal/report"
 	"github.com/perfect-panel/server/internal/repository"
 	"github.com/perfect-panel/server/internal/svc"
@@ -36,8 +37,19 @@ func apiBase(base string) string {
 // The public checkout handler has already authenticated the order owner.
 // Do not use a caller-supplied return URL or forward a login token to the gateway.
 func (l *PurchaseCheckoutLogic) yifutCheckout(o *order.Order, p *payment.Payment) (*dto.CheckoutOrderResponse, error) {
+	if p.Id != o.PaymentId || p.Platform != "EPayV2" || o.Method != p.Platform || o.UserId <= 0 {
+		return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
+	}
+	// Gift credit has already been reserved. Never turn a zero-amount
+	// recharge, or an order with an external payment snapshot, into credit.
+	if o.Amount == 0 && o.Type >= 1 && o.Type <= 3 && o.PaymentCurrency == "" && o.TradeNo == "" {
+		if err := l.balancePayment(&user.User{Id: o.UserId}, o); err != nil {
+			return nil, err
+		}
+		return &dto.CheckoutOrderResponse{Type: "balance"}, nil
+	}
 	base, e := paymentroute.Base()
-	if e != nil || p.Id != o.PaymentId || p.Platform != "EPayV2" || o.Method != p.Platform || l.deps.YifutTickets == nil || o.Amount <= 0 || l.deps.Config.CurrencyUnit != "CNY" {
+	if e != nil || l.deps.YifutTickets == nil || o.Amount <= 0 || l.deps.Config.CurrencyUnit != "CNY" {
 		return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
 	}
 	if _, e = epayv2.Open(p.Config); e != nil {
@@ -88,7 +100,7 @@ func paymentForm(ctx context.Context, svcCtx *svc.ServiceContext, no string) (ur
 		if err != nil {
 			return err
 		}
-		if o.Status != 1 || o.Method != "EPayV2" || o.Amount <= 0 || svcCtx.Config.Currency.Unit != "CNY" {
+		if o.Status != 1 || o.Method != "EPayV2" || o.UserId <= 0 || o.Amount <= 0 || svcCtx.Config.Currency.Unit != "CNY" {
 			return epayv2.ErrInvalid
 		}
 		review, err := repository.LockReview(ctx, tx, o.Id)
@@ -118,7 +130,11 @@ func paymentForm(ctx context.Context, svcCtx *svc.ServiceContext, no string) (ur
 				return epayv2.ErrInvalid
 			}
 		}
+		if review.State == "issued" && review.Evidence != client.Binding() {
+			return epayv2.ErrInvalid
+		}
 		review.State = "issued"
+		review.Evidence = client.Binding()
 		if err = review.Save(ctx, tx); err != nil {
 			return err
 		}

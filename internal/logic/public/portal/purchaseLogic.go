@@ -113,6 +113,10 @@ func (l *PurchaseLogic) Purchase(req *dto.PortalPurchaseRequest) (resp *dto.Port
 		return nil, err
 	}
 
+	if paymentConfig.Platform == "EPayV2" {
+		// This legacy endpoint creates a guest order, not an order for the signed-in user.
+		return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
+	}
 	if payment.ParsePlatform(paymentConfig.Platform) == payment.Balance {
 		return nil, errors.Wrapf(xerr.NewErrCode(xerr.PaymentMethodNotFound), "balance error")
 	}

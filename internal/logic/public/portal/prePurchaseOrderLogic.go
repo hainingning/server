@@ -77,6 +77,9 @@ func (l *PrePurchaseOrderLogic) PrePurchaseOrder(req *dto.PrePurchaseOrderReques
 			l.Logger.Error("[PreCreateOrder] Database query error", logger.Field("error", err.Error()), logger.Field("payment", req.Payment))
 			return nil, errors.Wrapf(xerr.NewErrCode(xerr.DatabaseQueryError), "find payment method error: %v", err.Error())
 		}
+		if payment.Platform == "EPayV2" {
+			return nil, xerr.NewErrCode(xerr.PaymentMethodNotFound)
+		}
 		if err := paymentroute.Validate(l.ctx, payment); err != nil {
 			return nil, err
 		}

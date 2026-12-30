@@ -43,15 +43,15 @@ func NewCloseOrderLogic(ctx context.Context, svcCtx *svc.ServiceContext) *CloseO
 }
 
 func (l *CloseOrderLogic) CloseOrder(req *dto.CloseOrderRequest) error {
-	return l.close(req, false)
+	return l.close(req, false, false)
 }
 
 // CloseAsAdmin is called only by the authenticated admin handler.
 func (l *CloseOrderLogic) CloseAsAdmin(req *dto.CloseOrderRequest) error {
-	return l.close(req, true)
+	return l.close(req, true, false)
 }
 
-func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin bool) error {
+func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin, automatic bool) error {
 	store := l.svcCtx.Store
 	// Find order information by order number
 	orderInfo, err := store.Order().FindOneByOrderNo(l.ctx, req.OrderNo)
@@ -70,13 +70,16 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin bool) error {
 	}
 	// If the order status is not 1, it means that the order has been closed or paid
 	if orderInfo.Status != 1 {
+		if (orderInfo.Method == "EPay" || orderInfo.Method == "EPayV2") && (orderInfo.Status == 2 || orderInfo.Status == 5) {
+			return ErrPaymentReceived
+		}
 		l.Infow("[CloseOrder] Order status is not 1",
 			logger.Field("orderNo", req.OrderNo),
 			logger.Field("status", orderInfo.Status),
 		)
 		return nil
 	}
-	settled, err := l.settleOrCancelGatewayOrder(orderInfo)
+	settled, err := l.settleOrCancelGatewayOrder(orderInfo, automatic)
 	if err != nil {
 		return err
 	}
@@ -103,12 +106,13 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin bool) error {
 			if e != nil {
 				return e
 			}
-			if current.Status != 1 || current.PaymentCurrency != "" || current.Method != orderInfo.Method {
-				return ErrPaymentChecking
-			}
-			if e := allowLocalClose(l.ctx, txStore, current.Id); e != nil {
+			if e := checkPending(current, orderInfo); e != nil {
 				return e
 			}
+			if e := allowLocalClose(l.ctx, txStore, current); e != nil {
+				return e
+			}
+			orderInfo = current
 		}
 		// Only the still-pending order may be closed.  A payment callback can
 		// race this task, so an unconditional status write would otherwise turn
@@ -122,6 +126,9 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin bool) error {
 			return err
 		}
 		if !closed {
+			if orderInfo.Method == "EPay" || orderInfo.Method == "EPayV2" {
+				return ErrPaymentChecking
+			}
 			return nil
 		}
 		if orderInfo.Coupon != "" && orderInfo.CouponReserved {
@@ -205,14 +212,14 @@ func (l *CloseOrderLogic) close(req *dto.CloseOrderRequest, admin bool) error {
 // settleOrCancelGatewayOrder ensures that closing locally cannot leave an
 // active provider checkout able to charge the user after stock and coupons
 // have been released.
-func (l *CloseOrderLogic) settleOrCancelGatewayOrder(orderInfo *order.Order) (bool, error) {
+func (l *CloseOrderLogic) settleOrCancelGatewayOrder(orderInfo *order.Order, automatic bool) (bool, error) {
 	switch paymentPlatform.ParsePlatform(orderInfo.Method) {
 	case paymentPlatform.Stripe:
 		return l.settleOrCancelStripeOrder(orderInfo)
 	case paymentPlatform.EPay:
 		return l.settleEPayOrder(orderInfo)
 	case paymentPlatform.EPayV2:
-		return l.settleYifut(orderInfo)
+		return l.settleYifut(orderInfo, automatic)
 	default:
 		return false, nil
 	}
@@ -281,12 +288,12 @@ func (l *CloseOrderLogic) settleEPayOrder(orderInfo *order.Order) (bool, error) 
 		return false, nil // checkout was never started; safe to close.
 	}
 	paymentConfig, err := l.svcCtx.Store.Payment().FindOne(l.ctx, orderInfo.PaymentId)
-	if err != nil {
-		return false, err
+	if err != nil || paymentConfig.Id != orderInfo.PaymentId || paymentConfig.Platform != "EPay" || orderInfo.PaymentCurrency != "CNY" {
+		return false, ErrPaymentChecking
 	}
 	config := payment.EPayConfig{}
 	if err := json.Unmarshal([]byte(paymentConfig.Config), &config); err != nil {
-		return false, err
+		return false, ErrPaymentChecking
 	}
 	result, err := epay.NewClient(config.Pid, config.Url, config.Key, config.Type).QueryOrder(orderInfo.OrderNo)
 	if err != nil {
